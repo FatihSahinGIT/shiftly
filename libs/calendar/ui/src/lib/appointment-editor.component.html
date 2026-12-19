@@ -1,0 +1,84 @@
+@if (model(); as editor) {
+  <div class="backdrop" (click)="dismissed.emit()" aria-hidden="true"></div>
+  <section
+    class="dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="appointment-title"
+  >
+    <button
+      type="button"
+      class="close"
+      aria-label="Dialog schließen"
+      (click)="dismissed.emit()"
+    >
+      ×
+    </button>
+    <p class="eyebrow">
+      {{ editor.entry ? 'Termin bearbeiten' : 'Termin eintragen' }}
+    </p>
+    <h2 id="appointment-title">Zusätzlicher Termin</h2>
+
+    <form (submit)="submit($event)">
+      <label for="appointment-name">Was steht an?</label>
+      <input
+        id="appointment-name"
+        type="text"
+        maxlength="120"
+        autocomplete="off"
+        placeholder="z. B. Arzttermin"
+        [value]="title()"
+        (input)="updateTitle($event)"
+      />
+
+      <div class="period">
+        <label for="appointment-start"
+          >Beginn
+          <input
+            id="appointment-start"
+            type="datetime-local"
+            [value]="startAt()"
+            (input)="updateStart($event)"
+          />
+        </label>
+        <label for="appointment-end"
+          >Ende
+          <input
+            id="appointment-end"
+            type="datetime-local"
+            [value]="endAt()"
+            (input)="updateEnd($event)"
+          />
+        </label>
+      </div>
+
+      @if (validationError()) {
+        <p class="validation" role="alert">{{ validationError() }}</p>
+      }
+
+      <div class="actions">
+        @if (editor.entry) {
+          <button
+            type="button"
+            class="delete"
+            [disabled]="busy()"
+            (click)="remove.emit()"
+          >
+            Termin löschen
+          </button>
+        }
+        <button
+          type="button"
+          class="cancel"
+          [disabled]="busy()"
+          (click)="dismissed.emit()"
+        >
+          Abbrechen
+        </button>
+        <button type="submit" class="save" [disabled]="busy()">
+          {{ busy() ? 'Speichert…' : 'Speichern' }}
+        </button>
+      </div>
+    </form>
+  </section>
+}

@@ -1,0 +1,37 @@
+<section class="appointment-tools" aria-labelledby="appointment-tools-title">
+  <div>
+    <p class="eyebrow">Weitere Termine</p>
+    <h2 id="appointment-tools-title">Arzt, Schule & persönliche Termine</h2>
+    <p>Trage einen freien Titel sowie Beginn und Ende ein.</p>
+  </div>
+  <button type="button" (click)="createRequested.emit()">
+    <span aria-hidden="true">＋</span> Termin eintragen
+  </button>
+</section>
+
+@if (appointments().length) {
+  <section
+    class="appointment-overview"
+    aria-labelledby="appointment-overview-title"
+  >
+    <div class="overview-head">
+      <div>
+        <p class="eyebrow">Monatsübersicht</p>
+        <h2 id="appointment-overview-title">Weitere Termine</h2>
+      </div>
+      <span>{{ appointments().length }}</span>
+    </div>
+    <div class="appointment-list">
+      @for (appointment of appointments(); track appointment.id) {
+        <button type="button" (click)="editRequested.emit(appointment)">
+          <span class="overview-icon" aria-hidden="true">●</span>
+          <span
+            ><strong>{{ appointment.title }}</strong
+            ><small>{{ range(appointment) }}</small></span
+          >
+          <span aria-hidden="true">Bearbeiten →</span>
+        </button>
+      }
+    </div>
+  </section>
+}

@@ -7,6 +7,7 @@
   @for (day of days(); track day.date) {
     @let shift = shifts().get(day.date);
     @let pickup = pickups().get(day.date);
+    @let dayAppointments = appointments().get(day.date) ?? emptyAppointments;
     <div
       #cell
       class="day-cell"
@@ -24,7 +25,10 @@
     >
       <button
         type="button"
-        [attr.aria-label]="ariaLabel(day, shift, pickup)"
+        [disabled]="family() && !shift"
+        [attr.aria-label]="
+          ariaLabel(day, shift, shift ? pickup : undefined, dayAppointments)
+        "
         (click)="activate(day.date, shift)"
       >
         <span class="day-number"
@@ -46,14 +50,33 @@
             admin() && selectedType() ? 'Hier eintragen' : ''
           }}</span>
         }
-        @if (pickup) {
+        @if (dayAppointments.length) {
+          <span class="appointments">
+            @for (
+              appointment of dayAppointments.slice(0, 2);
+              track appointment.id
+            ) {
+              <span class="appointment">
+                <span class="appointment-dot" aria-hidden="true"></span>
+                <strong>{{ appointment.title }}</strong>
+                <small>{{ appointmentTime(appointment, day.date) }}</small>
+              </span>
+            }
+            @if (dayAppointments.length > 2) {
+              <small class="more-appointments"
+                >+{{ dayAppointments.length - 2 }} weitere</small
+              >
+            }
+          </span>
+        }
+        @if (shift && pickup) {
           <span class="pickup pickup--{{ pickup.person }}">
             <span class="pickup-icon" aria-hidden="true">{{
               people[pickup.person].initial
             }}</span>
             <strong>{{ people[pickup.person].name }}</strong>
           </span>
-        } @else if (family() && day.isCurrentMonth) {
+        } @else if (family() && shift && day.isCurrentMonth) {
           <span class="pickup-hint">Abholung wählen</span>
         }
       </button>

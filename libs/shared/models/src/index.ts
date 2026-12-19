@@ -37,6 +37,22 @@ export interface PickupDraft {
   person: PickupPerson;
 }
 
+export interface AppointmentEntry {
+  id: string;
+  title: string;
+  startAt: string;
+  endAt: string;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+
+export interface AppointmentDraft {
+  title: string;
+  startAt: string;
+  endAt: string;
+}
+
 export interface RuntimeConfig {
   supabaseUrl?: string;
   supabaseAnonKey?: string;

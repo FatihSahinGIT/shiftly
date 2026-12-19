@@ -1,0 +1,136 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: rgba(28, 25, 22, 0.44);
+  backdrop-filter: blur(3px);
+}
+.dialog {
+  position: fixed;
+  z-index: 21;
+  left: 50%;
+  top: 50%;
+  width: min(calc(100% - 2rem), 36rem);
+  transform: translate(-50%, -50%);
+  padding: 1.6rem;
+  border-radius: 1.4rem;
+  background: #fff;
+  box-shadow: 0 2rem 5rem rgba(0, 0, 0, 0.25);
+}
+.close {
+  position: absolute;
+  right: 1rem;
+  top: 0.8rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 0;
+  background: transparent;
+  color: #716a60;
+  font-size: 1.8rem;
+  cursor: pointer;
+}
+.eyebrow {
+  margin: 0 0 0.3rem;
+  color: #39705c;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+h2 {
+  margin: 0 2rem 1.35rem 0;
+  font-size: 1.5rem;
+}
+label {
+  display: grid;
+  gap: 0.45rem;
+  color: #48423b;
+  font-size: 0.82rem;
+  font-weight: 750;
+}
+input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid #d8d2c8;
+  border-radius: 0.8rem;
+  background: #fff;
+  color: #28241f;
+  font: inherit;
+  &:focus {
+    outline: 3px solid rgba(53, 126, 97, 0.18);
+    border-color: #397b61;
+  }
+}
+.period {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8rem;
+  margin-top: 1rem;
+}
+.validation {
+  margin: 0.8rem 0 0;
+  color: #a0322a;
+  font-size: 0.82rem;
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  margin-top: 1.35rem;
+  button {
+    min-height: 2.8rem;
+    padding: 0 1rem;
+    border-radius: 0.75rem;
+    font: inherit;
+    font-weight: 750;
+    cursor: pointer;
+  }
+}
+.save {
+  border: 0;
+  background: #285d49;
+  color: #fff;
+}
+.cancel {
+  border: 1px solid #d8d2c8;
+  background: #fff;
+  color: #403a34;
+}
+.delete {
+  margin-right: auto;
+  border: 1px solid #d9aaa5;
+  background: #fff;
+  color: #a0322a;
+}
+button:focus-visible {
+  outline: 3px solid #1d59bd;
+  outline-offset: 2px;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+@media (max-width: 560px) {
+  .dialog {
+    padding: 1.25rem;
+  }
+  .period {
+    grid-template-columns: 1fr;
+  }
+  .actions {
+    flex-wrap: wrap;
+    .save {
+      order: -2;
+      width: 100%;
+    }
+    .cancel {
+      order: -1;
+      flex: 1;
+    }
+    .delete {
+      flex: 1;
+    }
+  }
+}

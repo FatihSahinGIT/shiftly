@@ -49,6 +49,11 @@
         [selected]="selectedType()"
         (selectedChange)="selectType($event)"
       />
+      <shiftly-appointment-manager
+        [appointments]="appointmentsForMonth()"
+        (createRequested)="newAppointment()"
+        (editRequested)="editAppointment($event)"
+      />
     }
 
     <section class="calendar-card" #grid [attr.aria-busy]="store.loading()">
@@ -77,6 +82,7 @@
           [days]="days()"
           [shifts]="store.byDate()"
           [pickups]="store.pickupsByDate()"
+          [appointments]="store.appointmentsByDate()"
           [admin]="auth.isAdmin()"
           [family]="!auth.isAdmin()"
           [selectedType]="selectedType()"
@@ -111,6 +117,13 @@
   (dismissed)="pickupSelector.set(null)"
   (selected)="selectPickup($event)"
   (removed)="removePickup()"
+/>
+<shiftly-appointment-editor
+  [model]="appointmentEditor()"
+  [busy]="store.appointmentSaving()"
+  (dismissed)="appointmentEditor.set(null)"
+  (save)="saveAppointment($event)"
+  (remove)="deleteAppointment()"
 />
 <shiftly-confirm-dialog
   [open]="pending() !== null"

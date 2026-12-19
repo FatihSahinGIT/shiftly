@@ -1,0 +1,123 @@
+.appointment-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.2rem;
+  margin-top: 1rem;
+  padding: 1rem 1.15rem;
+  border: 1px solid #cee1d7;
+  border-radius: 1rem;
+  background: #edf7f1;
+  h2 {
+    margin: 0.15rem 0;
+    font-size: 1rem;
+  }
+  p:last-child {
+    margin: 0;
+    color: #64736c;
+    font-size: 0.78rem;
+  }
+  button {
+    flex: 0 0 auto;
+    min-height: 2.8rem;
+    padding: 0 1rem;
+    border: 0;
+    border-radius: 0.75rem;
+    background: #285d49;
+    color: #fff;
+    font: inherit;
+    font-weight: 800;
+    cursor: pointer;
+  }
+}
+.eyebrow {
+  margin: 0;
+  color: #39705c;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.appointment-overview {
+  margin-top: 1.25rem;
+  padding: 1.25rem;
+  border: 1px solid #e1ddd5;
+  border-radius: 1.2rem;
+  background: #fff;
+}
+.overview-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.8rem;
+  h2 {
+    margin: 0.15rem 0 0;
+    font-size: 1.25rem;
+  }
+  > span {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    background: #e3f1e9;
+    color: #285d49;
+    font-weight: 850;
+  }
+}
+.appointment-list {
+  display: grid;
+  gap: 0.45rem;
+  button {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 0.7rem;
+    width: 100%;
+    padding: 0.7rem 0.8rem;
+    border: 1px solid #e6e1d9;
+    border-radius: 0.8rem;
+    background: #faf9f6;
+    color: #322e29;
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+    > span:nth-child(2) {
+      display: grid;
+      gap: 0.15rem;
+    }
+    small {
+      color: #756e65;
+    }
+    > span:last-child {
+      color: #39705c;
+      font-size: 0.72rem;
+      font-weight: 750;
+    }
+  }
+}
+.overview-icon {
+  color: #39705c;
+}
+button:focus-visible {
+  outline: 3px solid #1d59bd;
+  outline-offset: 3px;
+}
+@media (max-width: 650px) {
+  .appointment-tools {
+    align-items: stretch;
+    flex-direction: column;
+    button {
+      width: 100%;
+    }
+  }
+  .appointment-overview {
+    padding: 0.9rem;
+  }
+  .appointment-list button {
+    grid-template-columns: auto 1fr;
+    > span:last-child {
+      display: none;
+    }
+  }
+}

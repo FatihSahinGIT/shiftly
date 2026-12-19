@@ -1,5 +1,6 @@
 import { MemoryStorageAdapter } from '@shiftly/core-data-access';
 import { describe, expect, it } from 'vitest';
+import { LocalAppointmentRepository } from './appointment.repository';
 import { CalendarStore } from './calendar.store';
 import { LocalPickupRepository } from './pickup.repository';
 import { LocalShiftRepository } from './shift.repository';
@@ -10,6 +11,7 @@ describe('CalendarStore Berechtigungen', () => {
     const store = new CalendarStore(
       new LocalShiftRepository(storage),
       new LocalPickupRepository(storage),
+      new LocalAppointmentRepository(storage),
       {
         requireAdmin: () => ({ id: 'admin' }),
         requireFamily: () => {
@@ -33,6 +35,7 @@ describe('CalendarStore Berechtigungen', () => {
     const store = new CalendarStore(
       new LocalShiftRepository(storage),
       new LocalPickupRepository(storage),
+      new LocalAppointmentRepository(storage),
       {
         requireAdmin: () => {
           throw new Error('Nur Administratoren dürfen Schichten verändern.');
@@ -47,9 +50,12 @@ describe('CalendarStore Berechtigungen', () => {
 
   it('erlaubt einem Familienkonto die Abholung festzulegen und zu entfernen', async () => {
     const storage = new MemoryStorageAdapter();
+    const shifts = new LocalShiftRepository(storage);
+    await shifts.create({ date: '2026-09-20', type: 'early' }, 'admin');
     const store = new CalendarStore(
-      new LocalShiftRepository(storage),
+      shifts,
       new LocalPickupRepository(storage),
+      new LocalAppointmentRepository(storage),
       {
         requireAdmin: () => {
           throw new Error('Nur Administratoren dürfen Schichten verändern.');
@@ -57,9 +63,88 @@ describe('CalendarStore Berechtigungen', () => {
         requireFamily: () => ({ id: 'family' }),
       },
     );
+    await store.load();
     await store.setPickup('2026-09-20', 'fatih');
     expect(store.pickupsByDate().get('2026-09-20')?.person).toBe('fatih');
     await store.removePickup('2026-09-20');
     expect(store.pickups()).toEqual([]);
+  });
+
+  it('verhindert eine Abholung an einem Tag ohne Dienst', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = new CalendarStore(
+      new LocalShiftRepository(storage),
+      new LocalPickupRepository(storage),
+      new LocalAppointmentRepository(storage),
+      {
+        requireAdmin: () => {
+          throw new Error('Nur Administratoren dürfen Schichten verändern.');
+        },
+        requireFamily: () => ({ id: 'family' }),
+      },
+    );
+
+    await expect(store.setPickup('2026-09-21', 'hatice')).rejects.toThrow(
+      'nur für einen Diensttag',
+    );
+    expect(store.pickups()).toEqual([]);
+  });
+
+  it('erlaubt nur dem Admin gültige Termine zu verwalten', async () => {
+    const storage = new MemoryStorageAdapter();
+    const appointments = new LocalAppointmentRepository(storage);
+    const store = new CalendarStore(
+      new LocalShiftRepository(storage),
+      new LocalPickupRepository(storage),
+      appointments,
+      {
+        requireAdmin: () => ({ id: 'admin' }),
+        requireFamily: () => {
+          throw new Error('Nur Familienkonten dürfen die Abholung festlegen.');
+        },
+      },
+    );
+
+    const created = await store.createAppointment({
+      title: 'Arzttermin',
+      startAt: '2026-12-19T09:00:00.000Z',
+      endAt: '2026-12-19T10:00:00.000Z',
+    });
+    expect(store.appointmentsByDate().get('2026-12-19')?.[0].title).toBe(
+      'Arzttermin',
+    );
+
+    await store.updateAppointment(created.id, {
+      title: 'Kinderarzt',
+      startAt: created.startAt,
+      endAt: created.endAt,
+    });
+    expect(store.appointments()[0].title).toBe('Kinderarzt');
+
+    await store.deleteAppointment(created.id);
+    expect(await appointments.list()).toEqual([]);
+  });
+
+  it('weist ungültige Zeitspannen für Termine ab', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = new CalendarStore(
+      new LocalShiftRepository(storage),
+      new LocalPickupRepository(storage),
+      new LocalAppointmentRepository(storage),
+      {
+        requireAdmin: () => ({ id: 'admin' }),
+        requireFamily: () => {
+          throw new Error('Nur Familienkonten dürfen die Abholung festlegen.');
+        },
+      },
+    );
+
+    await expect(
+      store.createAppointment({
+        title: 'Ungültig',
+        startAt: '2026-12-19T10:00:00.000Z',
+        endAt: '2026-12-19T09:00:00.000Z',
+      }),
+    ).rejects.toThrow('nach dem Beginn');
   });
 });

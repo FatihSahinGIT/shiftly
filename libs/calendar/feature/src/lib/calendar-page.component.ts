@@ -11,6 +11,9 @@ import { Router } from '@angular/router';
 import { AuthService } from '@shiftly/core-auth';
 import { CalendarStore } from '@shiftly/calendar-data-access';
 import {
+  AppointmentEditorComponent,
+  AppointmentEditorModel,
+  AppointmentManagerComponent,
   CalendarGridComponent,
   ConfirmDialogComponent,
   PickupSelectorComponent,
@@ -21,6 +24,8 @@ import {
 } from '@shiftly/calendar-ui';
 import {
   addMonths,
+  AppointmentDraft,
+  AppointmentEntry,
   calendarDays,
   monthLabel,
   PICKUP_PEOPLE,
@@ -41,6 +46,8 @@ interface PendingShift {
 @Component({
   selector: 'shiftly-calendar-page',
   imports: [
+    AppointmentEditorComponent,
+    AppointmentManagerComponent,
     CalendarGridComponent,
     ShiftPaletteComponent,
     ShiftEditorComponent,
@@ -65,6 +72,7 @@ export class CalendarPageComponent {
   readonly selectedType = signal<ShiftType | null>(null);
   readonly editor = signal<ShiftEditorModel | null>(null);
   readonly pickupSelector = signal<PickupSelectorModel | null>(null);
+  readonly appointmentEditor = signal<AppointmentEditorModel | null>(null);
   readonly pending = signal<PendingShift | null>(null);
   readonly status = signal('');
   readonly dropListIds = computed(() =>
@@ -72,6 +80,19 @@ export class CalendarPageComponent {
   );
   readonly labels = SHIFT_LABELS;
   readonly people = PICKUP_PEOPLE;
+  readonly appointmentsForMonth = computed(() => {
+    const month = this.month();
+    const start = new Date(month.getFullYear(), month.getMonth(), 1);
+    const end = new Date(month.getFullYear(), month.getMonth() + 1, 1);
+    return this.store
+      .appointments()
+      .filter(
+        (appointment) =>
+          new Date(appointment.endAt) > start &&
+          new Date(appointment.startAt) < end,
+      )
+      .sort((a, b) => a.startAt.localeCompare(b.startAt));
+  });
 
   constructor() {
     void this.store.load();
@@ -95,6 +116,7 @@ export class CalendarPageComponent {
 
   selectDay(date: string): void {
     if (!this.auth.isAdmin()) {
+      if (!this.store.byDate().has(date)) return;
       this.pickupSelector.set({
         date,
         selected: this.store.pickupsByDate().get(date)?.person,
@@ -176,6 +198,58 @@ export class CalendarPageComponent {
     }
   }
 
+  newAppointment(): void {
+    const viewedMonth = this.month();
+    const now = new Date();
+    const start =
+      now.getFullYear() === viewedMonth.getFullYear() &&
+      now.getMonth() === viewedMonth.getMonth()
+        ? nextHalfHour(now)
+        : new Date(viewedMonth.getFullYear(), viewedMonth.getMonth(), 1, 9);
+    const end = new Date(start.getTime() + 60 * 60 * 1000);
+    this.appointmentEditor.set({
+      startAt: start.toISOString(),
+      endAt: end.toISOString(),
+    });
+  }
+
+  editAppointment(entry: AppointmentEntry): void {
+    if (!this.auth.isAdmin()) return;
+    this.appointmentEditor.set({
+      entry,
+      startAt: entry.startAt,
+      endAt: entry.endAt,
+    });
+  }
+
+  async saveAppointment(draft: AppointmentDraft): Promise<void> {
+    const model = this.appointmentEditor();
+    if (!model || !this.auth.isAdmin()) return;
+    try {
+      if (model.entry) {
+        await this.store.updateAppointment(model.entry.id, draft);
+      } else {
+        await this.store.createAppointment(draft);
+      }
+      this.appointmentEditor.set(null);
+      this.announce('Termin wurde gespeichert.');
+    } catch {
+      // CalendarStore exposes the user-facing error.
+    }
+  }
+
+  async deleteAppointment(): Promise<void> {
+    const entry = this.appointmentEditor()?.entry;
+    if (!entry || !this.auth.isAdmin()) return;
+    try {
+      await this.store.deleteAppointment(entry.id);
+      this.appointmentEditor.set(null);
+      this.announce('Termin wurde gelöscht.');
+    } catch {
+      // CalendarStore exposes the user-facing error.
+    }
+  }
+
   async logout(): Promise<void> {
     await this.auth.logout();
     await this.router.navigate(['/login']);
@@ -204,4 +278,11 @@ export class CalendarPageComponent {
     this.status.set(message);
     globalThis.setTimeout(() => this.status.set(''), 3500);
   }
+}
+
+function nextHalfHour(value: Date): Date {
+  const date = new Date(value);
+  date.setSeconds(0, 0);
+  date.setMinutes(date.getMinutes() < 30 ? 30 : 60);
+  return date;
 }

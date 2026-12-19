@@ -60,6 +60,9 @@ button {
     outline: 3px solid #1d59bd;
     outline-offset: -4px;
   }
+  &:disabled {
+    cursor: default;
+  }
 }
 .day-number {
   display: flex;
@@ -114,6 +117,42 @@ button {
   height: 0.45rem;
   border-radius: 50%;
   background: currentColor;
+}
+.appointments {
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+}
+.appointment {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  padding: 0.3rem 0.4rem;
+  border-radius: 0.55rem;
+  background: #e3f1e9;
+  color: #285d49;
+  font-size: 0.64rem;
+  strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  small {
+    white-space: nowrap;
+  }
+}
+.appointment-dot {
+  width: 0.38rem;
+  height: 0.38rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+.more-appointments {
+  padding-left: 0.35rem;
+  color: #5f6e67;
+  font-size: 0.6rem;
 }
 .pickup {
   display: flex;
@@ -189,6 +228,20 @@ button {
   .shift-dot {
     width: 0.65rem;
     height: 0.65rem;
+  }
+  .appointment {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 0.2rem;
+    strong {
+      font-size: 0.56rem;
+    }
+    small {
+      display: none;
+    }
+  }
+  .appointments .appointment:nth-child(n + 2),
+  .more-appointments {
+    display: none;
   }
   .pickup {
     padding: 0.2rem;
