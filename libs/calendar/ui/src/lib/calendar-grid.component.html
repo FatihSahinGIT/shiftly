@@ -1,9 +1,12 @@
 <div class="weekday-row" aria-hidden="true">
-  @for (weekday of weekdays; track weekday) { <span>{{ weekday }}</span> }
+  @for (weekday of weekdays; track weekday) {
+    <span>{{ weekday }}</span>
+  }
 </div>
 <div class="calendar-grid" role="grid" aria-label="Monatskalender">
   @for (day of days(); track day.date) {
     @let shift = shifts().get(day.date);
+    @let pickup = pickups().get(day.date);
     <div
       #cell
       class="day-cell"
@@ -19,16 +22,39 @@
       [class.has-selection]="admin() && selectedType() && !shift"
       (cdkDropListDropped)="drop($event, day.date, cell)"
     >
-      <button type="button" [attr.aria-label]="ariaLabel(day, shift)" (click)="activate(day.date, shift)">
-        <span class="day-number">{{ day.dayNumber }}<span class="today-label">{{ day.isToday ? 'Heute' : '' }}</span></span>
+      <button
+        type="button"
+        [attr.aria-label]="ariaLabel(day, shift, pickup)"
+        (click)="activate(day.date, shift)"
+      >
+        <span class="day-number"
+          >{{ day.dayNumber
+          }}<span class="today-label">{{
+            day.isToday ? 'Heute' : ''
+          }}</span></span
+        >
         @if (shift) {
           <span class="shift shift--{{ shift.type }}">
             <span class="shift-dot" aria-hidden="true"></span>
             <strong>{{ labels[shift.type] }}</strong>
-            @if (shift.note) { <small>{{ shift.note }}</small> }
+            @if (shift.note) {
+              <small>{{ shift.note }}</small>
+            }
           </span>
         } @else if (day.isCurrentMonth) {
-          <span class="empty-hint">{{ admin() && selectedType() ? 'Hier eintragen' : '' }}</span>
+          <span class="empty-hint">{{
+            admin() && selectedType() ? 'Hier eintragen' : ''
+          }}</span>
+        }
+        @if (pickup) {
+          <span class="pickup pickup--{{ pickup.person }}">
+            <span class="pickup-icon" aria-hidden="true">{{
+              people[pickup.person].initial
+            }}</span>
+            <strong>{{ people[pickup.person].name }}</strong>
+          </span>
+        } @else if (family() && day.isCurrentMonth) {
+          <span class="pickup-hint">Abholung wählen</span>
         }
       </button>
     </div>

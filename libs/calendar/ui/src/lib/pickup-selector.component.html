@@ -1,0 +1,67 @@
+@if (model(); as selector) {
+  <div class="backdrop" (click)="dismissed.emit()" aria-hidden="true"></div>
+  <section
+    class="dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="pickup-title"
+    aria-describedby="pickup-copy"
+  >
+    <button
+      type="button"
+      class="close"
+      aria-label="Dialog schließen"
+      (click)="dismissed.emit()"
+    >
+      ×
+    </button>
+    <p class="eyebrow">Abholung planen</p>
+    <h2 id="pickup-title">{{ dateLabel() }}</h2>
+    <p id="pickup-copy">Wer übernimmt an diesem Tag die Abholung?</p>
+
+    <div class="people">
+      @for (person of persons; track person) {
+        <button
+          type="button"
+          class="person person--{{ person }}"
+          [class.selected]="selector.selected === person"
+          [attr.aria-pressed]="selector.selected === person"
+          [disabled]="busy()"
+          (click)="selected.emit(person)"
+        >
+          <span class="person-icon" aria-hidden="true">{{
+            people[person].initial
+          }}</span>
+          <span
+            ><strong>{{ people[person].name }}</strong
+            ><small>übernimmt die Abholung</small></span
+          >
+          @if (selector.selected === person) {
+            <span class="check" aria-hidden="true">✓</span>
+          }
+        </button>
+      }
+    </div>
+
+    <div class="actions">
+      @if (selector.selected) {
+        <button
+          type="button"
+          class="remove"
+          [disabled]="busy()"
+          (click)="removed.emit()"
+        >
+          Auswahl entfernen
+        </button>
+      }
+      <button
+        type="button"
+        class="cancel"
+        [disabled]="busy()"
+        (click)="dismissed.emit()"
+      >
+        Abbrechen
+      </button>
+    </div>
+  </section>
+}

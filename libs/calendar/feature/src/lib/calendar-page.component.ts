@@ -1,9 +1,35 @@
-import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, signal, viewChild } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { Router } from '@angular/router';
 import { AuthService } from '@shiftly/core-auth';
 import { CalendarStore } from '@shiftly/calendar-data-access';
-import { CalendarGridComponent, ConfirmDialogComponent, ShiftEditorComponent, ShiftEditorModel, ShiftPaletteComponent } from '@shiftly/calendar-ui';
-import { addMonths, calendarDays, monthLabel, SHIFT_LABELS, ShiftEntry, ShiftType, startOfMonth } from '@shiftly/shared-models';
+import {
+  CalendarGridComponent,
+  ConfirmDialogComponent,
+  PickupSelectorComponent,
+  PickupSelectorModel,
+  ShiftEditorComponent,
+  ShiftEditorModel,
+  ShiftPaletteComponent,
+} from '@shiftly/calendar-ui';
+import {
+  addMonths,
+  calendarDays,
+  monthLabel,
+  PICKUP_PEOPLE,
+  PickupPerson,
+  SHIFT_LABELS,
+  ShiftEntry,
+  ShiftType,
+  startOfMonth,
+} from '@shiftly/shared-models';
 import { MotionService } from '@shiftly/shared-ui';
 
 interface PendingShift {
@@ -14,7 +40,13 @@ interface PendingShift {
 
 @Component({
   selector: 'shiftly-calendar-page',
-  imports: [CalendarGridComponent, ShiftPaletteComponent, ShiftEditorComponent, ConfirmDialogComponent],
+  imports: [
+    CalendarGridComponent,
+    ShiftPaletteComponent,
+    ShiftEditorComponent,
+    PickupSelectorComponent,
+    ConfirmDialogComponent,
+  ],
   templateUrl: './calendar-page.component.html',
   styleUrl: './calendar-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -32,10 +64,14 @@ export class CalendarPageComponent {
   readonly monthName = computed(() => monthLabel(this.month()));
   readonly selectedType = signal<ShiftType | null>(null);
   readonly editor = signal<ShiftEditorModel | null>(null);
+  readonly pickupSelector = signal<PickupSelectorModel | null>(null);
   readonly pending = signal<PendingShift | null>(null);
   readonly status = signal('');
-  readonly dropListIds = computed(() => this.days().map((day) => `day-${day.date}`));
+  readonly dropListIds = computed(() =>
+    this.days().map((day) => `day-${day.date}`),
+  );
   readonly labels = SHIFT_LABELS;
+  readonly people = PICKUP_PEOPLE;
 
   constructor() {
     void this.store.load();
@@ -58,7 +94,13 @@ export class CalendarPageComponent {
   }
 
   selectDay(date: string): void {
-    if (!this.auth.isAdmin()) return;
+    if (!this.auth.isAdmin()) {
+      this.pickupSelector.set({
+        date,
+        selected: this.store.pickupsByDate().get(date)?.person,
+      });
+      return;
+    }
     const type = this.selectedType();
     if (!type) {
       this.editor.set({ date, initialType: 'early' });
@@ -105,6 +147,30 @@ export class CalendarPageComponent {
       await this.store.delete(entry.id);
       this.editor.set(null);
       this.announce('Schicht wurde gelöscht.');
+    } catch {
+      // CalendarStore exposes the user-facing error.
+    }
+  }
+
+  async selectPickup(person: PickupPerson): Promise<void> {
+    const model = this.pickupSelector();
+    if (!model || this.auth.isAdmin()) return;
+    try {
+      await this.store.setPickup(model.date, person);
+      this.pickupSelector.set(null);
+      this.announce(`${this.people[person].name} übernimmt die Abholung.`);
+    } catch {
+      // CalendarStore exposes the user-facing error.
+    }
+  }
+
+  async removePickup(): Promise<void> {
+    const model = this.pickupSelector();
+    if (!model || this.auth.isAdmin()) return;
+    try {
+      await this.store.removePickup(model.date);
+      this.pickupSelector.set(null);
+      this.announce('Abholung wurde entfernt.');
     } catch {
       // CalendarStore exposes the user-facing error.
     }

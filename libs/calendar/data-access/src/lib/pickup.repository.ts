@@ -1,0 +1,126 @@
+import { inject, InjectionToken } from '@angular/core';
+import {
+  STORAGE,
+  StoragePort,
+  SUPABASE_CLIENT,
+} from '@shiftly/core-data-access';
+import {
+  PickupAssignment,
+  PickupDraft,
+  PickupPerson,
+} from '@shiftly/shared-models';
+import { SupabaseClient } from '@supabase/supabase-js';
+
+export interface PickupRepository {
+  list(): Promise<PickupAssignment[]>;
+  set(draft: PickupDraft, userId: string): Promise<PickupAssignment>;
+  remove(date: string): Promise<void>;
+}
+
+const PICKUPS_KEY = 'shiftly.demo.pickups.v1';
+
+export class LocalPickupRepository implements PickupRepository {
+  constructor(private readonly storage: StoragePort) {}
+
+  async list(): Promise<PickupAssignment[]> {
+    const value = this.storage.get(PICKUPS_KEY);
+    if (!value) return [];
+    try {
+      return (JSON.parse(value) as PickupAssignment[]).sort((a, b) =>
+        a.date.localeCompare(b.date),
+      );
+    } catch {
+      this.storage.remove(PICKUPS_KEY);
+      return [];
+    }
+  }
+
+  async set(draft: PickupDraft, userId: string): Promise<PickupAssignment> {
+    const pickups = await this.list();
+    const assignment: PickupAssignment = {
+      ...draft,
+      updatedAt: new Date().toISOString(),
+      updatedBy: userId,
+    };
+    this.write([
+      ...pickups.filter((pickup) => pickup.date !== draft.date),
+      assignment,
+    ]);
+    return assignment;
+  }
+
+  async remove(date: string): Promise<void> {
+    this.write((await this.list()).filter((pickup) => pickup.date !== date));
+  }
+
+  private write(pickups: PickupAssignment[]): void {
+    this.storage.set(
+      PICKUPS_KEY,
+      JSON.stringify(pickups.sort((a, b) => a.date.localeCompare(b.date))),
+    );
+  }
+}
+
+interface PickupRow {
+  date: string;
+  person: PickupPerson;
+  updated_at: string;
+  updated_by: string;
+}
+
+const toAssignment = (row: PickupRow): PickupAssignment => ({
+  date: row.date,
+  person: row.person,
+  updatedAt: row.updated_at,
+  updatedBy: row.updated_by,
+});
+
+export class SupabasePickupRepository implements PickupRepository {
+  constructor(private readonly client: SupabaseClient) {}
+
+  async list(): Promise<PickupAssignment[]> {
+    const { data, error } = await this.client
+      .from('pickup_assignments')
+      .select('*')
+      .order('date');
+    if (error) throw new Error(error.message);
+    return (data as PickupRow[]).map(toAssignment);
+  }
+
+  async set(draft: PickupDraft, userId: string): Promise<PickupAssignment> {
+    const { data, error } = await this.client
+      .from('pickup_assignments')
+      .upsert(
+        { date: draft.date, person: draft.person, updated_by: userId },
+        { onConflict: 'date' },
+      )
+      .select()
+      .single<PickupRow>();
+    if (error || !data)
+      throw new Error(
+        error?.message ?? 'Abholung konnte nicht gespeichert werden.',
+      );
+    return toAssignment(data);
+  }
+
+  async remove(date: string): Promise<void> {
+    const { error } = await this.client
+      .from('pickup_assignments')
+      .delete()
+      .eq('date', date);
+    if (error) throw new Error(error.message);
+  }
+}
+
+export const PICKUP_REPOSITORY = new InjectionToken<PickupRepository>(
+  'SHIFTLY_PICKUP_REPOSITORY',
+  {
+    providedIn: 'root',
+    factory: () => {
+      const client = inject(SUPABASE_CLIENT);
+      return client
+        ? new SupabasePickupRepository(client)
+        : new LocalPickupRepository(inject(STORAGE));
+    },
+  },
+);
