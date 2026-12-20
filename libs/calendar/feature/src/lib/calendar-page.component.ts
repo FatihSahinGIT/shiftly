@@ -18,6 +18,7 @@ import {
   ConfirmDialogComponent,
   PickupSelectorComponent,
   PickupSelectorModel,
+  PickupSelection,
   ShiftEditorComponent,
   ShiftEditorModel,
   ShiftPaletteComponent,
@@ -29,7 +30,6 @@ import {
   calendarDays,
   monthLabel,
   PICKUP_PEOPLE,
-  PickupPerson,
   SHIFT_LABELS,
   ShiftEntry,
   ShiftType,
@@ -117,9 +117,12 @@ export class CalendarPageComponent {
   selectDay(date: string): void {
     if (!this.auth.isAdmin()) {
       if (!this.store.byDate().has(date)) return;
+      const pickup = this.store.pickupsByDate().get(date);
       this.pickupSelector.set({
         date,
-        selected: this.store.pickupsByDate().get(date)?.person,
+        selected: pickup?.person ?? undefined,
+        catSitting: pickup?.catSitting,
+        shiftType: this.store.byDate().get(date)?.type ?? 'early',
       });
       return;
     }
@@ -174,13 +177,25 @@ export class CalendarPageComponent {
     }
   }
 
-  async selectPickup(person: PickupPerson): Promise<void> {
+  async selectPickup(selection: PickupSelection): Promise<void> {
     const model = this.pickupSelector();
     if (!model || this.auth.isAdmin()) return;
     try {
-      await this.store.setPickup(model.date, person);
+      await this.store.setPickup(
+        model.date,
+        selection.person,
+        selection.catSitting,
+      );
       this.pickupSelector.set(null);
-      this.announce(`${this.people[person].name} übernimmt die Abholung.`);
+      const updates = [
+        selection.person
+          ? `${this.people[selection.person].name} übernimmt die Abholung.`
+          : '',
+        selection.catSitting
+          ? 'Katzensitting bei Azula wurde eingetragen.'
+          : '',
+      ].filter(Boolean);
+      this.announce(updates.join(' '));
     } catch {
       // CalendarStore exposes the user-facing error.
     }
@@ -192,7 +207,7 @@ export class CalendarPageComponent {
     try {
       await this.store.removePickup(model.date);
       this.pickupSelector.set(null);
-      this.announce('Abholung wurde entfernt.');
+      this.announce('Tagesplanung wurde entfernt.');
     } catch {
       // CalendarStore exposes the user-facing error.
     }

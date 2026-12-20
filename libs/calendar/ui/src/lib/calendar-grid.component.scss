@@ -7,7 +7,7 @@
   padding: 0 0.25rem;
   span {
     padding: 0.7rem 0.55rem;
-    color: #817a70;
+    color: #647084;
     font-size: 0.72rem;
     font-weight: 800;
     text-transform: uppercase;
@@ -15,9 +15,9 @@
 }
 .calendar-grid {
   overflow: hidden;
-  border: 1px solid #e4dfd7;
+  border: 1px solid #dce4f0;
   border-radius: 1.2rem;
-  background: #e4dfd7;
+  background: #dce4f0;
   gap: 1px;
 }
 .day-cell {
@@ -28,18 +28,18 @@
     background 0.15s,
     box-shadow 0.15s;
   &.is-outside {
-    background: #faf9f6;
-    color: #aaa39a;
+    background: #f7f9fc;
+    color: #9aa7ba;
   }
   &.is-today {
-    box-shadow: inset 0 0 0 2px #e28a25;
+    box-shadow: inset 0 0 0 2px #155eef;
   }
   &.has-selection:hover {
-    background: #fffaf1;
+    background: #f2f6ff;
   }
   &.cdk-drop-list-receiving {
-    background: #fff6dc;
-    box-shadow: inset 0 0 0 3px #e99d38;
+    background: #eaf1ff;
+    box-shadow: inset 0 0 0 3px #155eef;
   }
 }
 button {
@@ -57,7 +57,7 @@ button {
   font: inherit;
   cursor: pointer;
   &:focus-visible {
-    outline: 3px solid #1d59bd;
+    outline: 3px solid #155eef;
     outline-offset: -4px;
   }
   &:disabled {
@@ -73,7 +73,7 @@ button {
   font-weight: 700;
 }
 .today-label {
-  color: #9c570e;
+  color: #0b46c5;
   font-size: 0.62rem;
   text-transform: uppercase;
 }
@@ -101,16 +101,16 @@ button {
   }
 }
 .shift--early {
-  background: #ffedb8;
-  color: #5c3c06;
+  background: var(--shift-early-bg);
+  color: var(--shift-early-fg);
 }
 .shift--late {
-  background: #d9e7ff;
-  color: #173e7c;
+  background: var(--shift-late-bg);
+  color: var(--shift-late-fg);
 }
 .shift--night {
-  background: #dfd4ec;
-  color: #37234d;
+  background: var(--shift-night-bg);
+  color: var(--shift-night-fg);
 }
 .shift-dot {
   width: 0.45rem;
@@ -131,8 +131,8 @@ button {
   min-width: 0;
   padding: 0.3rem 0.4rem;
   border-radius: 0.55rem;
-  background: #e3f1e9;
-  color: #285d49;
+  background: #edf3ff;
+  color: #0b46c5;
   font-size: 0.64rem;
   strong {
     overflow: hidden;
@@ -151,7 +151,7 @@ button {
 }
 .more-appointments {
   padding-left: 0.35rem;
-  color: #5f6e67;
+  color: #647084;
   font-size: 0.6rem;
 }
 .pickup {
@@ -169,13 +169,14 @@ button {
     text-overflow: ellipsis;
   }
 }
-.pickup--fatih {
-  background: #e2edff;
-  color: #174b8f;
+.pickup--fatih,
+.pickup--cat-sitting {
+  background: #dbe8ff;
+  color: #0b46c5;
 }
 .pickup--hatice {
-  background: #f7e5ef;
-  color: #8a315f;
+  background: #c6d9ff;
+  color: #061c4d;
 }
 .pickup-icon {
   display: grid;
@@ -189,15 +190,16 @@ button {
   font-weight: 850;
   box-shadow: 0 0.1rem 0.3rem rgba(0, 0, 0, 0.1);
 }
+.cat-sitting-icon { display: grid; place-items: center; flex: 0 0 auto; width: 1.35rem; height: 1.35rem; margin-left: .1rem; border-radius: 50%; background: #082b72; color: #fff; font-size: .78rem; line-height: 1; }
 .pickup-hint {
   margin-top: auto;
-  color: #7d6a52;
+  color: #526074;
   font-size: 0.65rem;
   font-weight: 700;
 }
 .empty-hint {
   margin: auto;
-  color: #9b7a4a;
+  color: #647084;
   font-size: 0.68rem;
 }
 @media (max-width: 650px) {
@@ -253,6 +255,7 @@ button {
     width: 1.45rem;
     height: 1.45rem;
   }
+  .cat-sitting-icon { width: 1.45rem; height: 1.45rem; margin: 0; font-size: .75rem; }
   .pickup-hint {
     font-size: 0.55rem;
     line-height: 1.05;

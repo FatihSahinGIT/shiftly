@@ -85,13 +85,16 @@ export class CalendarGridComponent {
     const shiftLabel = shift
       ? `${this.labels[shift.type]}${shift.note ? `, ${shift.note}` : ''}`
       : 'keine Schicht';
-    const pickupLabel = pickup
+    const pickupLabel = pickup?.person
       ? `${this.people[pickup.person].name} übernimmt die Abholung`
       : 'keine Abholung festgelegt';
+    const catSittingLabel = pickup?.catSitting
+      ? 'Katzensitting bei Azula'
+      : 'kein Katzensitting';
     const appointmentLabel = appointments.length
       ? `Termine: ${appointments.map((appointment) => appointment.title).join(', ')}`
       : 'keine weiteren Termine';
-    return `${base}, ${shiftLabel}, ${pickupLabel}, ${appointmentLabel}`;
+    return `${base}, ${shiftLabel}, ${pickupLabel}, ${catSittingLabel}, ${appointmentLabel}`;
   }
 
   appointmentTime(appointment: AppointmentEntry, date: string): string {

@@ -15,19 +15,21 @@
     >
       ×
     </button>
-    <p class="eyebrow">Abholung planen</p>
+    <p class="eyebrow">Tag planen</p>
     <h2 id="pickup-title">{{ dateLabel() }}</h2>
-    <p id="pickup-copy">Wer übernimmt an diesem Tag die Abholung?</p>
+    <p id="pickup-copy">
+      Abholung optional auswählen oder Katzensitting eintragen.
+    </p>
 
     <div class="people">
       @for (person of persons; track person) {
         <button
           type="button"
           class="person person--{{ person }}"
-          [class.selected]="selector.selected === person"
-          [attr.aria-pressed]="selector.selected === person"
+          [class.selected]="selectedPerson() === person"
+          [attr.aria-pressed]="selectedPerson() === person"
           [disabled]="busy()"
-          (click)="selected.emit(person)"
+          (click)="selectPerson(person)"
         >
           <span class="person-icon" aria-hidden="true">{{
             people[person].initial
@@ -36,22 +38,40 @@
             ><strong>{{ people[person].name }}</strong
             ><small>übernimmt die Abholung</small></span
           >
-          @if (selector.selected === person) {
+          @if (selectedPerson() === person) {
             <span class="check" aria-hidden="true">✓</span>
           }
         </button>
       }
     </div>
 
+    @if (selector.shiftType === 'early') {
+      <button
+        type="button"
+        class="cat-sitting"
+        [class.selected]="catSitting()"
+        [attr.aria-pressed]="catSitting()"
+        [disabled]="busy()"
+        (click)="toggleCatSitting()"
+      >
+        <span class="cat-icon" aria-hidden="true">🐈</span>
+        <span
+          ><strong>Katzensitting bei Azula</strong
+          ><small>Unabhängig von der Abholung eintragen.</small></span
+        >
+        <span class="toggle" aria-hidden="true"><i></i></span>
+      </button>
+    }
+
     <div class="actions">
-      @if (selector.selected) {
+      @if (selector.selected || selector.catSitting) {
         <button
           type="button"
           class="remove"
           [disabled]="busy()"
           (click)="removed.emit()"
         >
-          Auswahl entfernen
+          Planung entfernen
         </button>
       }
       <button
@@ -61,6 +81,14 @@
         (click)="dismissed.emit()"
       >
         Abbrechen
+      </button>
+      <button
+        type="button"
+        class="save"
+        [disabled]="busy() || (!selectedPerson() && !catSitting())"
+        (click)="submit()"
+      >
+        {{ busy() ? 'Speichert…' : 'Speichern' }}
       </button>
     </div>
   </section>

@@ -2,7 +2,7 @@
   position: fixed;
   inset: 0;
   z-index: 20;
-  background: rgba(28, 25, 22, 0.44);
+  background: rgba(8, 11, 18, 0.5);
   backdrop-filter: blur(3px);
 }
 .dialog {
@@ -25,13 +25,13 @@
   height: 2.5rem;
   border: 0;
   background: transparent;
-  color: #716a60;
+  color: #647084;
   font-size: 1.8rem;
   cursor: pointer;
 }
 .eyebrow {
   margin: 0 0 0.3rem;
-  color: #39705c;
+  color: #0b46c5;
   font-size: 0.7rem;
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -44,7 +44,7 @@ h2 {
 label {
   display: grid;
   gap: 0.45rem;
-  color: #48423b;
+  color: #111827;
   font-size: 0.82rem;
   font-weight: 750;
 }
@@ -53,14 +53,14 @@ input {
   width: 100%;
   min-height: 3rem;
   padding: 0.7rem 0.8rem;
-  border: 1px solid #d8d2c8;
+  border: 1px solid #cfd9e8;
   border-radius: 0.8rem;
   background: #fff;
-  color: #28241f;
+  color: #080b12;
   font: inherit;
   &:focus {
-    outline: 3px solid rgba(53, 126, 97, 0.18);
-    border-color: #397b61;
+    outline: 3px solid rgba(21, 94, 239, 0.2);
+    border-color: #155eef;
   }
 }
 .period {
@@ -90,13 +90,13 @@ input {
 }
 .save {
   border: 0;
-  background: #285d49;
+  background: #155eef;
   color: #fff;
 }
 .cancel {
-  border: 1px solid #d8d2c8;
+  border: 1px solid #cfd9e8;
   background: #fff;
-  color: #403a34;
+  color: #080b12;
 }
 .delete {
   margin-right: auto;
@@ -105,7 +105,7 @@ input {
   color: #a0322a;
 }
 button:focus-visible {
-  outline: 3px solid #1d59bd;
+  outline: 3px solid #155eef;
   outline-offset: 2px;
 }
 button:disabled {

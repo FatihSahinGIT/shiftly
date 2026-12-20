@@ -90,6 +90,44 @@ describe('CalendarStore Berechtigungen', () => {
     expect(store.pickups()).toEqual([]);
   });
 
+  it('erlaubt Katzensitting am Frühdienst unabhängig von der Abholung', async () => {
+    const storage = new MemoryStorageAdapter();
+    const shifts = new LocalShiftRepository(storage);
+    await shifts.create({ date: '2026-09-20', type: 'early' }, 'admin');
+    await shifts.create({ date: '2026-09-21', type: 'late' }, 'admin');
+    const store = new CalendarStore(
+      shifts,
+      new LocalPickupRepository(storage),
+      new LocalAppointmentRepository(storage),
+      {
+        requireAdmin: () => {
+          throw new Error('Nur Administratoren dürfen Schichten verändern.');
+        },
+        requireFamily: () => ({ id: 'family' }),
+      },
+    );
+    await store.load();
+
+    await store.setPickup('2026-09-20', null, true);
+    expect(store.pickupsByDate().get('2026-09-20')).toMatchObject({
+      person: null,
+      catSitting: true,
+    });
+
+    await store.setPickup('2026-09-20', 'hatice', true);
+    expect(store.pickupsByDate().get('2026-09-20')).toMatchObject({
+      person: 'hatice',
+      catSitting: true,
+    });
+
+    await expect(store.setPickup('2026-09-20', null, false)).rejects.toThrow(
+      'Abholung oder Katzensitting',
+    );
+    await expect(store.setPickup('2026-09-21', null, true)).rejects.toThrow(
+      'Frühdienst',
+    );
+  });
+
   it('erlaubt nur dem Admin gültige Termine zu verwalten', async () => {
     const storage = new MemoryStorageAdapter();
     const appointments = new LocalAppointmentRepository(storage);

@@ -69,15 +69,27 @@
             }
           </span>
         }
-        @if (shift && pickup) {
-          <span class="pickup pickup--{{ pickup.person }}">
+        @if (shift && pickup?.person; as pickupPerson) {
+          <span class="pickup pickup--{{ pickupPerson }}">
             <span class="pickup-icon" aria-hidden="true">{{
-              people[pickup.person].initial
+              people[pickupPerson].initial
             }}</span>
-            <strong>{{ people[pickup.person].name }}</strong>
+            <strong>{{ people[pickupPerson].name }}</strong>
+            @if (pickup.catSitting) {
+              <span
+                class="cat-sitting-icon"
+                aria-label="Katzensitting bei Azula"
+                >🐈</span
+              >
+            }
+          </span>
+        } @else if (shift && pickup?.catSitting) {
+          <span class="pickup pickup--cat-sitting">
+            <span class="cat-sitting-icon" aria-hidden="true">🐈</span>
+            <strong>Katzensitting</strong>
           </span>
         } @else if (family() && shift && day.isCurrentMonth) {
-          <span class="pickup-hint">Abholung wählen</span>
+          <span class="pickup-hint">Planung wählen</span>
         }
       </button>
     </div>

@@ -27,14 +27,16 @@ export interface ShiftDraft {
 
 export interface PickupAssignment {
   date: string;
-  person: PickupPerson;
+  person: PickupPerson | null;
+  catSitting: boolean;
   updatedAt: string;
   updatedBy: string;
 }
 
 export interface PickupDraft {
   date: string;
-  person: PickupPerson;
+  person: PickupPerson | null;
+  catSitting: boolean;
 }
 
 export interface AppointmentEntry {

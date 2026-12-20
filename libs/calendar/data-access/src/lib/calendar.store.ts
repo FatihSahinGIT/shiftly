@@ -114,19 +114,35 @@ export class CalendarStore {
 
   async setPickup(
     date: string,
-    person: PickupPerson,
+    person: PickupPerson | null,
+    catSitting = false,
   ): Promise<PickupAssignment> {
     const user = this.auth.requireFamily();
-    if (!this.byDate().has(date)) {
+    const shift = this.byDate().get(date);
+    if (!shift) {
       const message =
-        'Eine Abholung kann nur für einen Diensttag festgelegt werden.';
+        'Eine Tagesplanung kann nur für einen Diensttag festgelegt werden.';
+      this.error.set(message);
+      throw new Error(message);
+    }
+    if (!person && !catSitting) {
+      const message = 'Wähle eine Abholung oder Katzensitting aus.';
+      this.error.set(message);
+      throw new Error(message);
+    }
+    if (catSitting && shift.type !== 'early') {
+      const message =
+        'Katzensitting bei Azula ist nur an einem Frühdienst möglich.';
       this.error.set(message);
       throw new Error(message);
     }
     this.pickupSaving.set(true);
     this.error.set('');
     try {
-      const saved = await this.pickupRepository.set({ date, person }, user.id);
+      const saved = await this.pickupRepository.set(
+        { date, person, catSitting },
+        user.id,
+      );
       this.pickupsState.update((pickups) =>
         [...pickups.filter((pickup) => pickup.date !== date), saved].sort(
           (a, b) => a.date.localeCompare(b.date),
@@ -136,7 +152,7 @@ export class CalendarStore {
     } catch (error: unknown) {
       const message = errorMessage(
         error,
-        'Abholung konnte nicht gespeichert werden.',
+        'Tagesplanung konnte nicht gespeichert werden.',
       );
       this.error.set(message);
       throw new Error(message);
@@ -157,7 +173,7 @@ export class CalendarStore {
     } catch (error: unknown) {
       const message = errorMessage(
         error,
-        'Abholung konnte nicht entfernt werden.',
+        'Tagesplanung konnte nicht entfernt werden.',
       );
       this.error.set(message);
       throw new Error(message);

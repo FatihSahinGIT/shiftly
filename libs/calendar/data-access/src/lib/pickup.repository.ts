@@ -26,9 +26,12 @@ export class LocalPickupRepository implements PickupRepository {
     const value = this.storage.get(PICKUPS_KEY);
     if (!value) return [];
     try {
-      return (JSON.parse(value) as PickupAssignment[]).sort((a, b) =>
-        a.date.localeCompare(b.date),
-      );
+      return (JSON.parse(value) as PickupAssignment[])
+        .map((pickup) => ({
+          ...pickup,
+          catSitting: pickup.catSitting ?? false,
+        }))
+        .sort((a, b) => a.date.localeCompare(b.date));
     } catch {
       this.storage.remove(PICKUPS_KEY);
       return [];
@@ -63,7 +66,8 @@ export class LocalPickupRepository implements PickupRepository {
 
 interface PickupRow {
   date: string;
-  person: PickupPerson;
+  person: PickupPerson | null;
+  cat_sitting: boolean;
   updated_at: string;
   updated_by: string;
 }
@@ -71,6 +75,7 @@ interface PickupRow {
 const toAssignment = (row: PickupRow): PickupAssignment => ({
   date: row.date,
   person: row.person,
+  catSitting: row.cat_sitting,
   updatedAt: row.updated_at,
   updatedBy: row.updated_by,
 });
@@ -91,14 +96,19 @@ export class SupabasePickupRepository implements PickupRepository {
     const { data, error } = await this.client
       .from('pickup_assignments')
       .upsert(
-        { date: draft.date, person: draft.person, updated_by: userId },
+        {
+          date: draft.date,
+          person: draft.person,
+          cat_sitting: draft.catSitting,
+          updated_by: userId,
+        },
         { onConflict: 'date' },
       )
       .select()
       .single<PickupRow>();
     if (error || !data)
       throw new Error(
-        error?.message ?? 'Abholung konnte nicht gespeichert werden.',
+        error?.message ?? 'Tagesplanung konnte nicht gespeichert werden.',
       );
     return toAssignment(data);
   }

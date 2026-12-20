@@ -2,7 +2,7 @@
   position: fixed;
   inset: 0;
   z-index: 20;
-  background: rgba(28, 25, 22, 0.44);
+  background: rgba(8, 11, 18, 0.5);
   backdrop-filter: blur(3px);
 }
 .dialog {
@@ -15,7 +15,8 @@
   padding: 1.6rem;
   border-radius: 1.4rem;
   background: #fff;
-  box-shadow: 0 2rem 5rem rgba(0, 0, 0, 0.25);
+  border: 1px solid #dce4f0;
+  box-shadow: 0 2rem 5rem rgba(8, 43, 114, 0.2);
 }
 .close {
   position: absolute;
@@ -25,13 +26,13 @@
   height: 2.5rem;
   border: 0;
   background: transparent;
-  color: #716a60;
+  color: #647084;
   font-size: 1.8rem;
   cursor: pointer;
 }
 .eyebrow {
   margin: 0 0 0.3rem;
-  color: #95621d;
+  color: #0b46c5;
   font-size: 0.7rem;
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -43,7 +44,7 @@ h2 {
 }
 #pickup-copy {
   margin: 0 0 1.2rem;
-  color: #6f685f;
+  color: #647084;
 }
 .people {
   display: grid;
@@ -58,7 +59,7 @@ h2 {
   padding: 0.85rem;
   border: 2px solid transparent;
   border-radius: 1rem;
-  color: #2c2823;
+  color: #080b12;
   text-align: left;
   font: inherit;
   cursor: pointer;
@@ -70,20 +71,20 @@ h2 {
     gap: 0.15rem;
   }
   small {
-    color: #706960;
+    color: #647084;
   }
   &:hover {
     transform: translateY(-1px);
   }
   &.selected {
-    border-color: #27231f;
+    border-color: #155eef;
   }
 }
 .person--fatih {
-  background: #e2edff;
+  background: #eaf3ff;
 }
 .person--hatice {
-  background: #f7e5ef;
+  background: #d6e5ff;
 }
 .person-icon {
   display: grid;
@@ -101,7 +102,7 @@ h2 {
   width: 1.65rem;
   height: 1.65rem;
   border-radius: 50%;
-  background: #27231f;
+  background: #155eef;
   color: #fff;
   font-weight: 850;
 }
@@ -120,10 +121,11 @@ h2 {
   }
 }
 .cancel {
-  border: 0;
-  background: #27231f;
-  color: #fff;
+  border: 1px solid #cfd9e8;
+  background: #fff;
+  color: #080b12;
 }
+.save { border: 0; background: #155eef; color: #fff; }
 .remove {
   margin-right: auto;
   border: 1px solid #d9aaa5;
@@ -131,7 +133,7 @@ h2 {
   color: #a0322a;
 }
 button:focus-visible {
-  outline: 3px solid #1d59bd;
+  outline: 3px solid #155eef;
   outline-offset: 2px;
 }
 button:disabled {
@@ -144,7 +146,7 @@ button:disabled {
   }
   .actions {
     flex-wrap: wrap;
-    .cancel {
+    .save {
       order: -1;
       width: 100%;
     }
@@ -153,3 +155,6 @@ button:disabled {
     }
   }
 }
+.cat-sitting { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .85rem; width: 100%; margin-top: .9rem; padding: .85rem; border: 2px solid #dce4f0; border-radius: 1rem; background: #fff; color: #080b12; text-align: left; font: inherit; cursor: pointer; span:nth-child(2) { display: grid; gap: .15rem; } small { color: #647084; } &.selected { border-color: #155eef; background: #eaf1ff; } }
+.cat-icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: #082b72; color: #fff; font-size: 1.35rem; }
+.toggle { position: relative; width: 2.55rem; height: 1.45rem; border-radius: 999px; background: #b8c5d8; transition: background .15s; i { position: absolute; left: .2rem; top: .2rem; width: 1.05rem; height: 1.05rem; border-radius: 50%; background: #fff; transition: transform .15s; } }.cat-sitting.selected .toggle { background: #155eef; i { transform: translateX(1.1rem); } }
