@@ -3,10 +3,12 @@ begin;
 
 insert into auth.users(id) values
   ('00000000-0000-4000-8000-000000000001'),
-  ('00000000-0000-4000-8000-000000000002');
+  ('00000000-0000-4000-8000-000000000002'),
+  ('00000000-0000-4000-8000-000000000003');
 insert into public.profiles(id, username, display_name, role) values
   ('00000000-0000-4000-8000-000000000001', 'push_test_admin', 'Mama', 'admin'),
-  ('00000000-0000-4000-8000-000000000002', 'push_test_viewer', 'Familie', 'viewer');
+  ('00000000-0000-4000-8000-000000000002', 'push_test_fatih', 'Fatih', 'viewer'),
+  ('00000000-0000-4000-8000-000000000003', 'push_test_hatice', 'Hatice', 'viewer');
 insert into public.shifts(date, type, created_by)
   select d::date, 'early', '00000000-0000-4000-8000-000000000001'
   from generate_series(date '2099-12-20', date '2099-12-24', interval '1 day') d;
@@ -101,8 +103,20 @@ select vault.create_secret(repeat('x', 64), 'pickup_webhook_secret');
 
 set local role authenticated;
 insert into public.pickup_assignments(date, person, updated_by) values ('2099-12-20','fatih',auth.uid());
+do $$
+begin
+  begin
+    update public.pickup_assignments set person = 'hatice',
+      updated_by = '00000000-0000-4000-8000-000000000003' where date = '2099-12-20';
+    raise exception 'forged actor allowed';
+  exception when insufficient_privilege then null;
+  end;
+end;
+$$;
 update public.pickup_assignments set person = 'fatih', cat_sitting = true where date = '2099-12-20';
-update public.pickup_assignments set cat_sitting = false where date = '2099-12-20';
+-- A later edit from a different account must not change the first event's actor.
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000003';
+update public.pickup_assignments set cat_sitting = false, updated_by = auth.uid() where date = '2099-12-20';
 update public.pickup_assignments set updated_at = now() where date = '2099-12-20';
 update public.pickup_assignments set person = 'hatice' where date = '2099-12-20';
 update public.pickup_assignments set person = null, cat_sitting = true where date = '2099-12-20';
@@ -130,9 +144,12 @@ begin
   select array_agg(convert_from(body,'UTF8')::jsonb order by id) into events
     from net.http_request_queue where url = 'https://push-test.supabase.co/functions/v1/notify-pickup';
   assert cardinality(events) = 3, 'wrong event count';
-  assert events[1] = '{"event_type":"pickup.assigned","operation":"INSERT","date":"2099-12-20","person":"fatih","previous_person":null}'::jsonb;
+  assert events[1] = '{"event_type":"pickup.assigned","operation":"INSERT","date":"2099-12-20","person":"fatih","actor_id":"00000000-0000-4000-8000-000000000002","previous_person":null}'::jsonb;
   assert events[2]->>'previous_person' = 'fatih' and events[2]->>'person' = 'hatice';
+  assert events[2]->>'actor_id' = '00000000-0000-4000-8000-000000000003';
   assert events[3]->>'operation' = 'UPDATE' and events[3]->>'previous_person' is null;
+  assert events[3]->>'actor_id' = '00000000-0000-4000-8000-000000000003';
+  assert events[3]->>'person' = 'fatih';
 end;
 $$;
 

@@ -9,10 +9,13 @@ import { isPickupEvent, type PickupEvent, pickupMessage } from './message.ts';
 import { allowedEndpoint, webPushSender } from './push.ts';
 import type { PickupRepository, Recipient } from './repository.ts';
 
+const fatih = '00000000-0000-4000-8000-000000000002';
+const hatice = '00000000-0000-4000-8000-000000000003';
 const event: PickupEvent = {
   event_type: 'pickup.assigned',
   date: '2026-12-24',
   operation: 'INSERT',
+  actor_id: fatih,
   person: 'fatih',
   previous_person: null,
 };
@@ -84,6 +87,9 @@ Deno.test('only valid explicit assignments, no normalization of impossible dates
       { ...event, date: '2026-13-01' },
       { ...event, person: '__proto__' },
       { ...event, person: null },
+      { ...event, actor_id: undefined },
+      { ...event, actor_id: null },
+      { ...event, actor_id: 'fatih' },
       { ...event, previous_person: 'hatice' },
       { ...event, operation: 'DELETE' },
       { ...event, event_type: 'cat_sitting.assigned' },
@@ -109,12 +115,16 @@ Deno.test('rejects unauthenticated, stale and malformed events before any DB acc
     401,
   );
   assert.equal((await handler(request(event, 'invalid'))).status, 401);
+  assert.equal(
+    (await handler(request({ ...event, actor_id: undefined }))).status,
+    400,
+  );
   assert.equal((await handler(request(event, secret, 360))).status, 401);
   const tampered = request(event);
   assert.equal(
     (await handler(
       new Request(tampered, {
-        body: JSON.stringify({ ...event, person: 'hatice' }),
+        body: JSON.stringify({ ...event, actor_id: hatice }),
       }),
     )).status,
     401,
@@ -137,6 +147,77 @@ Deno.test('rejects unauthenticated, stale and malformed events before any DB acc
   assert.equal(queries, 0);
   assert.equal((await handler(request(event))).status, 204);
   assert.equal(queries, 1);
+});
+
+Deno.test('excludes every device of the editing account, even when assigning the other person', async () => {
+  const mama = '00000000-0000-4000-8000-000000000001';
+  const devices = [
+    { owner: mama, id: 'mama' },
+    { owner: fatih, id: 'fatih-phone' },
+    { owner: fatih, id: 'fatih-tablet' },
+    { owner: hatice, id: 'hatice-phone' },
+    { owner: hatice, id: 'hatice-tablet' },
+  ];
+  const client = createClient('https://project.supabase.co', 'local-test', {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: (input, init) => {
+        const url = new URL(new Request(input, init).url);
+        if (url.pathname.endsWith('/pickup_assignments')) {
+          return Promise.resolve(Response.json([{ shifts: { type: 'late' } }]));
+        }
+        const filter = url.searchParams.get('user_id');
+        return Promise.resolve(Response.json(
+          devices
+            .filter(({ owner }) => filter !== 'neq.' + owner)
+            .map(({ owner, id }) => ({
+              id,
+              subscription: { endpoint: id },
+              profiles: { role: owner === mama ? 'admin' : 'viewer' },
+            })),
+        ));
+      },
+    },
+  });
+  const received = new Map<string, string>();
+  const handler = pickupHandler(
+    secret,
+    pickupRepository(client),
+    (device, body) => {
+      received.set(device.endpoint, JSON.parse(body).notification.body);
+      return Promise.resolve(201);
+    },
+  );
+  for (
+    const [actor, other] of [[fatih, 'hatice'], [hatice, 'fatih']] as const
+  ) {
+    for (const person of ['hatice', 'fatih'] as const) {
+      received.clear();
+      const change = person === 'fatih' ? event : {
+        ...event,
+        operation: 'UPDATE',
+        previous_person: 'fatih',
+      };
+      const result = await handler(
+        request({ ...change, actor_id: actor, person }),
+      );
+      assert.equal(result.status, 204);
+      assert.deepEqual([...received.keys()], [
+        'mama',
+        other + '-phone',
+        other + '-tablet',
+      ]);
+      const name = person === 'fatih' ? 'Fatih' : 'Hatice';
+      assert.equal(
+        received.get('mama'),
+        `Du wirst von ${name} vom Spätdienst am 24.12.2026 abgeholt!`,
+      );
+      assert.equal(
+        received.get(other + '-phone'),
+        `${name} holt Mama am 24.12.2026 ab!`,
+      );
+    }
+  }
 });
 
 Deno.test('delivers per device, isolates failures, removes only 404/410 and redacts errors', async () => {
@@ -260,7 +341,7 @@ Deno.test('PostgREST loads the current shift and role, conditional cleanup only 
   });
   const repository = pickupRepository(client);
   assert.equal(await repository.currentShift(event), 'early');
-  const [recipient] = await repository.recipients();
+  const [recipient] = await repository.recipients(event.actor_id);
   assert.equal(recipient.profiles.role, 'viewer');
   await repository.remove(recipient);
   const [assignment, devices, deletion] = calls.map((r) =>
@@ -268,6 +349,7 @@ Deno.test('PostgREST loads the current shift and role, conditional cleanup only 
   );
   assert.equal(assignment.get('date'), 'eq.2026-12-24');
   assert.equal(assignment.get('person'), 'eq.fatih');
+  assert.equal(devices.get('user_id'), 'neq.' + event.actor_id);
   assert.ok(devices.get('select')?.includes('profiles!inner(role)'));
   assert.equal(calls[2].method, 'DELETE');
   assert.equal(deletion.get('id'), 'eq.one');

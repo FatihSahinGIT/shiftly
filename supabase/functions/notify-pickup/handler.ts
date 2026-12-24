@@ -75,7 +75,7 @@ export function pickupHandler(
       const shift = await repository.currentShift(event);
       if (!shift) return new Response(null, { status: 204 });
 
-      const recipients = await repository.recipients();
+      const recipients = await repository.recipients(event.actor_id);
       for (let i = 0; i < recipients.length; i += 8) {
         await Promise.all(
           recipients.slice(i, i + 8).map(async (recipient) => {

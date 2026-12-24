@@ -11,6 +11,7 @@ export interface PickupEvent {
   event_type: 'pickup.assigned';
   operation: 'INSERT' | 'UPDATE';
   date: string;
+  actor_id: string;
   person: PickupPerson;
   previous_person: PickupPerson | null;
 }
@@ -24,6 +25,8 @@ export function isPickupEvent(value: unknown): value is PickupEvent {
   const event = value as Partial<PickupEvent>;
   return event.event_type === 'pickup.assigned' &&
     isCalendarDate(event.date) && isPerson(event.person) &&
+    typeof event.actor_id === 'string' &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(event.actor_id) &&
     (event.operation === 'INSERT' || event.operation === 'UPDATE') &&
     (event.previous_person === null ||
       (event.operation === 'UPDATE' && isPerson(event.previous_person)));

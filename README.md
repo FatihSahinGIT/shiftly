@@ -66,7 +66,8 @@ Lokale Kalendertage werden ohne UTC-Konvertierung als `YYYY-MM-DD` konstruiert. 
    insert into public.profiles (id, username, display_name, role)
    values
      ('UUID-DES-ADMIN-KONTOS', 'mama', 'Mama', 'admin'),
-     ('UUID-DES-FAMILIEN-KONTOS', 'familie', 'Familie', 'viewer');
+     ('UUID-VON-FATIH', 'fatih', 'Fatih', 'viewer'),
+     ('UUID-VON-HATICE', 'hatice', 'Hatice', 'viewer');
    ```
 
 5. [`apps/shift-calendar/public/config.example.js`](apps/shift-calendar/public/config.example.js) als Vorlage für `apps/shift-calendar/public/config.js` verwenden.
@@ -84,14 +85,14 @@ Der öffentliche `anon`-Key ist für Browser-Clients vorgesehen; die Sicherheit 
 
 ## Push für Abholungen
 
-Nach dem Speichern einer neuen Abholung oder einem Personenwechsel erhält jedes angemeldete **und für Push aktivierte Gerät** eine Nachricht. Auch das auslösende Gerät gehört dazu. Ein Account darf mehrere Geräte haben. Das Antippen öffnet den passenden Monat und den Tagesdialog, bei Bedarf nach der Anmeldung. Die App darf beim Empfang geschlossen sein.
+Nach einer neuen Abholung oder einem Personenwechsel erhalten Mama und die anderen Familienkonten eine Nachricht auf allen für Push aktivierten Geräten. **Alle Geräte des Kontos, das die Änderung gespeichert hat, bleiben stumm.** Trägt Hatice beispielsweise Fatih ein, bekommen Mama und Fatih die Nachricht. Auch wenn Hatice sich selbst einträgt, bleiben die Empfänger gleich. Das Antippen öffnet den passenden Monat und den Tagesdialog, bei Bedarf nach der Anmeldung. Die App darf beim Empfang geschlossen sein.
 
 | Empfänger          | Beispiel für den 24.12.2026                                                                  |
 | ------------------ | -------------------------------------------------------------------------------------------- |
 | Mama (`admin`)     | **Deine Abholung steht fest 🚗** – Du wirst von Fatih vom Spätdienst am 24.12.2026 abgeholt! |
 | Familie (`viewer`) | **Abholung eingetragen 🚗** – Fatih holt Mama am 24.12.2026 ab!                              |
 
-`pickup_assignments` bleibt die einzige Quelle für das Ereignis `pickup.assigned`. Bei einer Entfernung, unveränderter Person oder reinen Katzensitting- und Metadatenänderungen speichert PostgreSQL die Änderung ohne Versand. Ein Rollback verwirft auch die Anfrage von `pg_net`. Nach dem Commit prüft [notify-pickup](supabase/functions/notify-pickup/index.ts) die Signatur, liest aktuelle Zuordnung, Schicht und Profilrollen und versendet verschlüsselte Web-Push-Nachrichten. Die [Message Factory](supabase/functions/notify-pickup/message.ts) nutzt dieselben [Abholpersonen und Schichtbezeichnungen](libs/shared/models/src/lib/pickup.ts) wie der Kalender. Ein Kalendertag bleibt eine Zeichenkette ohne UTC-Umrechnung.
+`pickup_assignments` bleibt die einzige Quelle für das Ereignis `pickup.assigned`. Bei einer Entfernung, unveränderter Person oder reinen Katzensitting- und Metadatenänderungen speichert PostgreSQL die Änderung ohne Versand. Der Trigger übernimmt die per RLS geprüfte Konto-ID aus `updated_by` als `actor_id` in den signierten Webhook. So bleibt die Zuordnung auch nach einer späteren Änderung des Katzensittings korrekt. Ein Rollback verwirft auch die Anfrage von `pg_net`. Nach dem Commit prüft [notify-pickup](supabase/functions/notify-pickup/index.ts) die Signatur, liest aktuelle Zuordnung, Schicht und Profilrollen und versendet verschlüsselte Web-Push-Nachrichten. Die [Message Factory](supabase/functions/notify-pickup/message.ts) nutzt dieselben [Abholpersonen und Schichtbezeichnungen](libs/shared/models/src/lib/pickup.ts) wie der Kalender. Ein Kalendertag bleibt eine Zeichenkette ohne UTC-Umrechnung.
 
 ### 1. Voraussetzungen und Schlüssel
 
@@ -152,6 +153,7 @@ Die Befehle im Repository-Stamm ausführen, damit die gemeinsamen Domainmodelle 
 
 - [20261224090000_add_push_subscriptions.sql](supabase/migrations/20261224090000_add_push_subscriptions.sql) legt eindeutige Endpoints, JSON-Prüfungen, Fremdschlüssel und RLS an. Jeder Account hat Zugriff auf seine eigenen Geräte. Die Service-Role kann für den Versand lesen und unzustellbare Einträge löschen.
 - [20261224091000_add_pickup_notification_trigger.sql](supabase/migrations/20261224091000_add_pickup_notification_trigger.sql) aktiviert `pg_net` und Supabase Vault und installiert den Trigger. Keinen zweiten Dashboard-Webhook anlegen.
+- [20261224110000_include_pickup_actor.sql](supabase/migrations/20261224110000_include_pickup_actor.sql) ergänzt die ID des speichernden Kontos im Webhook. Diese Migration vor dem Update der Funktion anwenden. Die neue Funktion weist Anfragen ohne gültige Konto-ID ab.
 
 In [supabase/config.toml](supabase/config.toml) ist die Gateway-JWT-Prüfung nur für `notify-pickup` ausgeschaltet. Die Funktion authentifiziert stattdessen jede Anfrage über HMAC-SHA-256 über `<Unixzeit in Sekunden>.<unveränderter JSON-Body>`. Sie akzeptiert höchstens fünf Minuten Zeitabweichung. Der geheime Schlüssel bleibt aus der HTTP-Warteschlange heraus. Ein Benutzer-JWT allein berechtigt nicht zum Versand.
 
@@ -194,6 +196,8 @@ Ohne Supabase-Konfiguration läuft die Demo ohne Push. Bei fehlendem VAPID-Key i
 
 Unter dem Kalender **Push-Benachrichtigungen** aktivieren und die Systemabfrage bestätigen. Dies auf jedem gewünschten Gerät wiederholen. Auf dem Sperrbildschirm können Name, Schicht und Datum sichtbar sein. Die Vorschau lässt sich in den Systemeinstellungen einschränken.
 
+**Wechsel von einem gemeinsamen Konto zu Einzelkonten** – Für jede Person ein eigenes Auth-Konto mit zugehörigem `viewer`-Profil anlegen. Auf jedem bisherigen Gerät aus dem gemeinsamen Konto abmelden, mit dem persönlichen Konto anmelden und Push aktivieren. Noch registrierte Geräte des gemeinsamen Kontos erhalten weiterhin Nachrichten für dieses Konto. Historische Abholungen dürfen auf das bisherige Profil verweisen.
+
 Deaktivieren und Abmelden betreffen das aktuelle Browserprofil. Das Abmelden verwendet den lokalen Supabase-Sitzungsbereich, damit andere Geräte mit denselben Zugangsdaten angemeldet bleiben. Ein Kontowechsel erfordert eine neue Freigabe. Bei einem Netzwerkfehler versucht Shiftly die lokale Abmeldung und bereinigt veraltete Einträge beim nächsten Abgleich oder nach einer Antwort mit HTTP 404 oder 410.
 
 ## Prüfungen
@@ -226,11 +230,12 @@ Bei einer abweichenden lokalen Datenbankadresse die von `npx supabase@3 status` 
 
 ### Abnahme auf Geräten
 
-1. Mama und zwei Geräte desselben Familienaccounts anmelden. Auf allen drei Geräten aktivieren, dann eine App schließen.
-2. Als Mama einen Frühdienst anlegen. Als Familie zunächst nur Katzensitting eintragen. Es darf keine Benachrichtigung erscheinen.
-3. Fatih auswählen, später zu Hatice wechseln. Pro Änderung eine Nachricht auf jedem Gerät erwarten, inklusive des auslösenden Geräts. Anrede, Datum und Schicht kontrollieren. Auf die Nachricht tippen und den richtigen Tag prüfen.
-4. Dieselbe Person erneut speichern, nur Katzensitting ändern und anschließend die Abholung entfernen. Es darf keine weitere Abholnachricht erscheinen.
-5. Auf einem Gerät deaktivieren oder abmelden. Eine neue Abholung muss die anderen Geräte weiter erreichen. Auch einen Wechsel zwischen Mama und Familie prüfen.
+1. Mama, Fatih und Hatice mit eigenen Konten anmelden. Push je Konto auf einem oder mehreren Geräten aktivieren, dann eine App schließen.
+2. Als Mama einen Frühdienst anlegen. Als Fatih zunächst nur Katzensitting eintragen. Es darf keine Benachrichtigung erscheinen.
+3. Als Fatih eine Abholung eintragen. Nur Mama und Hatice sollen benachrichtigt werden. Als Hatice die Abholperson wechseln. Nun sollen nur Mama und Fatih benachrichtigt werden. Jeweils alle Geräte des speichernden Kontos prüfen.
+4. Auch eine andere Person als sich selbst eintragen. Der Name im Text muss der ausgewählten Person entsprechen. Beim Antippen muss sich der passende Kalendertag öffnen.
+5. Dieselbe Person erneut speichern, nur Katzensitting ändern und anschließend die Abholung entfernen. Es darf keine weitere Abholnachricht erscheinen.
+6. Auf einem Gerät deaktivieren oder abmelden. Eine Abholung durch ein anderes Konto muss die übrigen aktivierten Geräte weiter erreichen.
 
 ### Grenzen und Fehlersuche
 
