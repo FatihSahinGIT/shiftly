@@ -1,5 +1,8 @@
-import { MemoryStorageAdapter } from '@shiftly/core-data-access';
-import { describe, expect, it } from 'vitest';
+import {
+  MemoryStorageAdapter,
+  NotificationService,
+} from '@shiftly/core-data-access';
+import { describe, expect, it, vi } from 'vitest';
 import { LocalAuthRepository } from './auth.repository';
 import { AuthService } from './auth.service';
 
@@ -50,5 +53,27 @@ describe('AuthService', () => {
     );
     await admin.login('mama', 'mama123');
     expect(() => admin.requireFamily()).toThrow('Nur Familienkonten');
+  });
+
+  it('trennt das Gerät vor dem Abmelden und beim direkten Kontowechsel', async () => {
+    const repository = new LocalAuthRepository(new MemoryStorageAdapter());
+    const logout = vi.spyOn(repository, 'logout');
+    const login = vi.spyOn(repository, 'login');
+    const push = { initialize: vi.fn(), beforeLogout: vi.fn() };
+    const auth = new AuthService(
+      repository,
+      push as unknown as NotificationService,
+    );
+    await auth.login('familie', 'familie123');
+    await auth.login('mama', 'mama123');
+    expect(push.beforeLogout.mock.invocationCallOrder[0]).toBeLessThan(
+      login.mock.invocationCallOrder[1],
+    );
+    expect(push.initialize).toHaveBeenLastCalledWith('demo-mama');
+    await auth.logout();
+    expect(push.beforeLogout.mock.invocationCallOrder[1]).toBeLessThan(
+      logout.mock.invocationCallOrder[0],
+    );
+    expect(auth.currentUser()).toBeNull();
   });
 });

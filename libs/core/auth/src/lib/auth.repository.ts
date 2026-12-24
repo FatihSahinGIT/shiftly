@@ -1,5 +1,9 @@
 import { inject, InjectionToken } from '@angular/core';
-import { SUPABASE_CLIENT, STORAGE, StoragePort } from '@shiftly/core-data-access';
+import {
+  SUPABASE_CLIENT,
+  STORAGE,
+  StoragePort,
+} from '@shiftly/core-data-access';
 import { AppUser } from '@shiftly/shared-models';
 import { SupabaseClient } from '@supabase/supabase-js';
 
@@ -7,6 +11,7 @@ export interface AuthRepository {
   restoreSession(): Promise<AppUser | null>;
   login(identifier: string, password: string): Promise<AppUser>;
   logout(): Promise<void>;
+  onSessionChange?(listener: (userId: string | null) => void): void;
 }
 
 interface DemoAccount {
@@ -17,11 +22,21 @@ interface DemoAccount {
 const DEMO_ACCOUNTS: Readonly<Record<string, DemoAccount>> = {
   mama: {
     password: 'mama123',
-    user: { id: 'demo-mama', username: 'mama', displayName: 'Mama', role: 'admin' },
+    user: {
+      id: 'demo-mama',
+      username: 'mama',
+      displayName: 'Mama',
+      role: 'admin',
+    },
   },
   familie: {
     password: 'familie123',
-    user: { id: 'demo-familie', username: 'familie', displayName: 'Familie', role: 'viewer' },
+    user: {
+      id: 'demo-familie',
+      username: 'familie',
+      displayName: 'Familie',
+      role: 'viewer',
+    },
   },
 };
 
@@ -35,7 +50,9 @@ export class LocalAuthRepository implements AuthRepository {
     if (!value) return null;
     try {
       const parsed = JSON.parse(value) as AppUser;
-      return parsed.role === 'admin' || parsed.role === 'viewer' ? parsed : null;
+      return parsed.role === 'admin' || parsed.role === 'viewer'
+        ? parsed
+        : null;
     } catch {
       this.storage.remove(SESSION_KEY);
       return null;
@@ -83,8 +100,16 @@ export class SupabaseAuthRepository implements AuthRepository {
     return this.loadProfile(data.user.id);
   }
 
+  onSessionChange(listener: (userId: string | null) => void): void {
+    this.client.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT' || event === 'SIGNED_IN') {
+        listener(session?.user.id ?? null);
+      }
+    });
+  }
+
   async logout(): Promise<void> {
-    const { error } = await this.client.auth.signOut();
+    const { error } = await this.client.auth.signOut({ scope: 'local' });
     if (error) throw new Error(error.message);
   }
 
@@ -94,7 +119,8 @@ export class SupabaseAuthRepository implements AuthRepository {
       .select('id, username, display_name, role')
       .eq('id', userId)
       .single<ProfileRow>();
-    if (error || !data) throw new Error('Für dieses Konto fehlt ein gültiges Profil.');
+    if (error || !data)
+      throw new Error('Für dieses Konto fehlt ein gültiges Profil.');
     return {
       id: data.id,
       username: data.username,
@@ -104,10 +130,15 @@ export class SupabaseAuthRepository implements AuthRepository {
   }
 }
 
-export const AUTH_REPOSITORY = new InjectionToken<AuthRepository>('SHIFTLY_AUTH_REPOSITORY', {
-  providedIn: 'root',
-  factory: () => {
-    const client = inject(SUPABASE_CLIENT);
-    return client ? new SupabaseAuthRepository(client) : new LocalAuthRepository(inject(STORAGE));
+export const AUTH_REPOSITORY = new InjectionToken<AuthRepository>(
+  'SHIFTLY_AUTH_REPOSITORY',
+  {
+    providedIn: 'root',
+    factory: () => {
+      const client = inject(SUPABASE_CLIENT);
+      return client
+        ? new SupabaseAuthRepository(client)
+        : new LocalAuthRepository(inject(STORAGE));
+    },
   },
-});
+);

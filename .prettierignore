@@ -6,3 +6,6 @@
 .angular
 
 .nx/self-healing
+
+# Edge Functions use deno fmt
+/supabase/functions

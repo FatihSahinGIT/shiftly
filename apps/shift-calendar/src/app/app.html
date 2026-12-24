@@ -1,1 +1,7 @@
+@if (updateReady()) {
+<div role="status">
+  Eine neue Version von Shiftly ist verfügbar.
+  <button type="button" (click)="reload()">Jetzt neu laden</button>
+</div>
+}
 <router-outlet />

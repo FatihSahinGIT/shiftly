@@ -1,9 +1,22 @@
-import { ChangeDetectionStrategy, Component, effect, input, output, signal } from '@angular/core';
-import { longDateLabel, SHIFT_LABELS, ShiftEntry, ShiftType } from '@shiftly/shared-models';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  effect,
+  input,
+  output,
+  signal,
+} from '@angular/core';
+import {
+  longDateLabel,
+  SHIFT_LABELS,
+  ShiftEntry,
+  ShiftType,
+} from '@shiftly/shared-models';
 
 export interface ShiftEditorModel {
   date: string;
   entry?: ShiftEntry;
+  pickupName?: string;
   initialType: ShiftType;
 }
 

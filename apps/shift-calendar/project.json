@@ -8,9 +8,7 @@
   "targets": {
     "build": {
       "executor": "@angular/build:application",
-      "outputs": [
-        "{options.outputPath}"
-      ],
+      "outputs": ["{options.outputPath}"],
       "defaultConfiguration": "production",
       "options": {
         "outputPath": "dist/apps/shift-calendar",
@@ -23,9 +21,7 @@
             "input": "apps/shift-calendar/public"
           }
         ],
-        "styles": [
-          "apps/shift-calendar/src/styles.scss"
-        ]
+        "styles": ["apps/shift-calendar/src/styles.scss"]
       },
       "configurations": {
         "production": {
@@ -41,7 +37,8 @@
               "maximumError": "8kb"
             }
           ],
-          "outputHashing": "all"
+          "outputHashing": "all",
+          "serviceWorker": "apps/shift-calendar/ngsw-config.json"
         },
         "development": {
           "optimization": false,

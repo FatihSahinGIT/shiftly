@@ -56,3 +56,10 @@ vitest.config.*.timestamp*
 .nx/self-healing
 .nx/migrate-runs
 __screenshots__/
+
+# Local Supabase credentials and CLI state
+.env
+.env.*
+!.env.example
+supabase/.branches/
+supabase/.temp/

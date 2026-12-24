@@ -7,7 +7,8 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
+import { NotificationSettingsComponent } from './notification-settings.component';
 import { AuthService } from '@shiftly/core-auth';
 import { CalendarStore } from '@shiftly/calendar-data-access';
 import {
@@ -28,6 +29,8 @@ import {
   AppointmentDraft,
   AppointmentEntry,
   calendarDays,
+  fromLocalIsoDate,
+  isCalendarDate,
   monthLabel,
   PICKUP_PEOPLE,
   SHIFT_LABELS,
@@ -46,6 +49,7 @@ interface PendingShift {
 @Component({
   selector: 'shiftly-calendar-page',
   imports: [
+    NotificationSettingsComponent,
     AppointmentEditorComponent,
     AppointmentManagerComponent,
     CalendarGridComponent,
@@ -95,7 +99,20 @@ export class CalendarPageComponent {
   });
 
   constructor() {
-    void this.store.load();
+    const date = inject(ActivatedRoute).snapshot.queryParamMap.get('date');
+    if (isCalendarDate(date))
+      this.month.set(startOfMonth(fromLocalIsoDate(date)));
+    void this.store.load().then(() => {
+      if (!isCalendarDate(date) || this.store.error()) return;
+      const shift = this.store.byDate().get(date);
+      if (!shift) {
+        this.announce('Für diesen Tag ist kein Dienst mehr eingetragen.');
+      } else if (this.auth.isAdmin()) {
+        this.edit(shift);
+      } else {
+        this.selectDay(date);
+      }
+    });
     queueMicrotask(() => this.motion.enter(this.page()?.nativeElement));
   }
 
@@ -135,7 +152,13 @@ export class CalendarPageComponent {
   }
 
   edit(entry: ShiftEntry): void {
-    this.editor.set({ date: entry.date, entry, initialType: entry.type });
+    const person = this.store.pickupsByDate().get(entry.date)?.person;
+    this.editor.set({
+      date: entry.date,
+      entry,
+      initialType: entry.type,
+      pickupName: person ? this.people[person].name : undefined,
+    });
   }
 
   drop(event: PendingShift): void {
@@ -266,8 +289,14 @@ export class CalendarPageComponent {
   }
 
   async logout(): Promise<void> {
-    await this.auth.logout();
-    await this.router.navigate(['/login']);
+    try {
+      await this.auth.logout();
+      await this.router.navigate(['/login']);
+    } catch {
+      this.announce(
+        'Abmeldung fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.',
+      );
+    }
   }
 
   private requestSave(request: PendingShift): void {

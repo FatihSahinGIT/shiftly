@@ -1,0 +1,5 @@
+project_id = "shiftly"
+
+[functions.notify-pickup]
+# Requests carry the database's timestamped HMAC instead of a user JWT.
+verify_jwt = false

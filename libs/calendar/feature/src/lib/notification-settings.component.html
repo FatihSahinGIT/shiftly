@@ -1,0 +1,44 @@
+@if (!push.demo) {
+  <section aria-labelledby="push-title">
+    <div>
+      <h2 id="push-title">Push-Benachrichtigungen</h2>
+      <p>Erhalte Updates, sobald sich jemand zur Abholung einträgt.</p>
+      @if (push.installRequired) {
+        <p>
+          Füge Shiftly zu deinem Home-Bildschirm hinzu, um
+          Push-Benachrichtigungen zu erhalten. Wähle in Safari „Teilen“ und dann
+          „Zum Home-Bildschirm“. Öffne Shiftly dort.
+        </p>
+      } @else if (push.permission() === 'denied') {
+        <p>
+          Erlaube Mitteilungen für Shiftly in den Browser- oder
+          Systemeinstellungen.
+        </p>
+      }
+      @if (push.error()) {
+        <p role="alert">{{ push.error() }}</p>
+      }
+    </div>
+    <div class="controls">
+      <span role="status">{{ push.status() }}</span>
+      @if (
+        push.enabled() || (push.available && push.permission() !== 'denied')
+      ) {
+        <button
+          type="button"
+          role="switch"
+          aria-labelledby="push-title"
+          [attr.aria-checked]="push.enabled()"
+          [disabled]="push.busy()"
+          (click)="
+            push.enabled()
+              ? push.disableNotifications()
+              : push.enableNotifications()
+          "
+        >
+          <span aria-hidden="true"></span>
+        </button>
+      }
+    </div>
+  </section>
+}

@@ -1,6 +1,7 @@
-export type UserRole = 'admin' | 'viewer';
-export type ShiftType = 'early' | 'late' | 'night';
-export type PickupPerson = 'fatih' | 'hatice';
+import type { PickupPerson, ShiftType, UserRole } from './lib/pickup';
+
+export * from './lib/pickup';
+export * from './lib/date-utils';
 
 export interface AppUser {
   id: string;
@@ -58,19 +59,5 @@ export interface AppointmentDraft {
 export interface RuntimeConfig {
   supabaseUrl?: string;
   supabaseAnonKey?: string;
+  vapidPublicKey?: string;
 }
-
-export const SHIFT_LABELS: Readonly<Record<ShiftType, string>> = {
-  early: 'Frühdienst',
-  late: 'Spätdienst',
-  night: 'Nachtdienst',
-};
-
-export const PICKUP_PEOPLE: Readonly<
-  Record<PickupPerson, { name: string; initial: string }>
-> = {
-  fatih: { name: 'Fatih', initial: 'F' },
-  hatice: { name: 'Hatice', initial: 'H' },
-};
-
-export * from './lib/date-utils';

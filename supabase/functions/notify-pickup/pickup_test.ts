@@ -1,0 +1,276 @@
+import assert from 'node:assert/strict';
+import { createClient } from '@supabase/supabase-js';
+import { pickupRepository } from './repository.ts';
+import { createHmac } from 'node:crypto';
+// @deno-types="npm:@types/web-push@3.6.4"
+import { generateVAPIDKeys } from 'web-push';
+import { pickupHandler } from './handler.ts';
+import { isPickupEvent, type PickupEvent, pickupMessage } from './message.ts';
+import { allowedEndpoint, webPushSender } from './push.ts';
+import type { PickupRepository, Recipient } from './repository.ts';
+
+const event: PickupEvent = {
+  event_type: 'pickup.assigned',
+  date: '2026-12-24',
+  operation: 'INSERT',
+  person: 'fatih',
+  previous_person: null,
+};
+const secret = 'x'.repeat(64);
+
+function request(data: unknown, key = secret, age = 0): Request {
+  const body = JSON.stringify(data);
+  const time = String(Math.floor(Date.now() / 1000) - age);
+  const signature = createHmac('sha256', key).update(time + '.' + body).digest(
+    'hex',
+  );
+  return new Request('http://localhost', {
+    method: 'POST',
+    body,
+    headers: { 'x-shiftly-timestamp': time, 'x-shiftly-signature': signature },
+  });
+}
+
+function repository(devices: Recipient[] = []): PickupRepository {
+  return {
+    currentShift: () => Promise.resolve('late'),
+    recipients: () => Promise.resolve(devices),
+    remove: () => Promise.resolve(),
+  };
+}
+
+Deno.test('personalized pickup messages, day links and replacement tags', () => {
+  const admin = pickupMessage(event, 'late', 'admin').notification;
+  const viewer = pickupMessage(event, 'early', 'viewer').notification;
+  assert.equal(admin.title, 'Deine Abholung steht fest 🚗');
+  assert.equal(
+    admin.body,
+    'Du wirst von Fatih vom Spätdienst am 24.12.2026 abgeholt!',
+  );
+  assert.equal(viewer.title, 'Abholung eingetragen 🚗');
+  assert.equal(viewer.body, 'Fatih holt Mama am 24.12.2026 ab!');
+  assert.equal(admin.tag, 'pickup-2026-12-24');
+  assert.equal(viewer.tag, admin.tag);
+  assert.deepEqual(admin.data.onActionClick.default, {
+    operation: 'navigateLastFocusedOrOpen',
+    url: '/calendar?date=2026-12-24',
+  });
+  const changed: PickupEvent = {
+    ...event,
+    person: 'hatice',
+    operation: 'UPDATE',
+    previous_person: 'fatih',
+    date: '2028-02-29',
+  };
+  for (
+    const [type, name] of [['early', 'Frühdienst'], [
+      'night',
+      'Nachtdienst',
+    ]] as const
+  ) {
+    assert.equal(
+      pickupMessage(changed, type, 'admin').notification.body,
+      'Du wirst von Hatice vom ' + name + ' am 29.02.2028 abgeholt!',
+    );
+  }
+});
+
+Deno.test('only valid explicit assignments, no normalization of impossible dates', () => {
+  for (
+    const invalid of [
+      null,
+      {},
+      { ...event, date: '2026-02-29' },
+      { ...event, date: '2026-13-01' },
+      { ...event, person: '__proto__' },
+      { ...event, person: null },
+      { ...event, previous_person: 'hatice' },
+      { ...event, operation: 'DELETE' },
+      { ...event, event_type: 'cat_sitting.assigned' },
+    ]
+  ) {
+    assert.equal(isPickupEvent(invalid), false);
+  }
+  assert.ok(isPickupEvent({ ...event, operation: 'UPDATE' }));
+});
+
+Deno.test('rejects unauthenticated, stale and malformed events before any DB access', async () => {
+  let queries = 0;
+  const handler = pickupHandler(secret, {
+    ...repository(),
+    currentShift: () => {
+      queries++;
+      return Promise.resolve(null);
+    },
+  }, () => Promise.resolve(201));
+  assert.equal((await handler(new Request('http://localhost'))).status, 405);
+  assert.equal(
+    (await handler(new Request('http://localhost', { method: 'POST' }))).status,
+    401,
+  );
+  assert.equal((await handler(request(event, 'invalid'))).status, 401);
+  assert.equal((await handler(request(event, secret, 360))).status, 401);
+  const tampered = request(event);
+  assert.equal(
+    (await handler(
+      new Request(tampered, {
+        body: JSON.stringify({ ...event, person: 'hatice' }),
+      }),
+    )).status,
+    401,
+  );
+  assert.equal(
+    (await handler(request({ ...event, person: null }))).status,
+    400,
+  );
+  assert.equal(
+    (await handler(
+      request({
+        ...event,
+        operation: 'UPDATE',
+        previous_person: 'fatih',
+        cat_sitting: true,
+      }),
+    )).status,
+    204,
+  );
+  assert.equal(queries, 0);
+  assert.equal((await handler(request(event))).status, 204);
+  assert.equal(queries, 1);
+});
+
+Deno.test('delivers per device, isolates failures, removes only 404/410 and redacts errors', async () => {
+  const statuses = [404, 410, 429, 503, 0, 400, 201, 202, 201];
+  const devices: Recipient[] = statuses.map((_, i) => ({
+    id: String(i),
+    updated_at: 'test',
+    subscription: {
+      endpoint: 'https://web.push.apple.com/private' + i,
+      keys: { auth: 'private', p256dh: 'private' },
+    },
+    profiles: { role: i === 6 ? 'admin' : 'viewer' },
+  }));
+  const removed: string[] = [];
+  const delivered: string[] = [];
+  const logs: unknown[] = [];
+  const handler = pickupHandler(secret, {
+    ...repository(devices),
+    remove: (device) => {
+      removed.push(device.id);
+      return Promise.resolve();
+    },
+  }, (device, payload) => {
+    const n = Number(device.endpoint.at(-1));
+    delivered[n] = JSON.parse(payload).notification.body;
+    if (!statuses[n]) throw new Error(device.endpoint);
+    return Promise.resolve(statuses[n]);
+  }, (entry) => logs.push(entry));
+  const result = await handler(
+    request({ ...event, operation: 'UPDATE', previous_person: 'hatice' }),
+  );
+  assert.equal(result.status, 204);
+  assert.deepEqual(removed, ['0', '1']);
+  assert.equal(delivered.length, statuses.length);
+  assert.match(delivered[6], /^Du wirst/);
+  assert.equal(delivered[7], delivered[8]);
+  assert.match(delivered[8], /holt Mama/);
+  assert.equal(logs.length, 4);
+  assert.ok(!JSON.stringify(logs).includes('private'));
+  assert.ok(JSON.stringify(logs).includes('temporary_push_failure'));
+});
+
+Deno.test('allows known push resources only', () => {
+  for (
+    const url of [
+      'https://web.push.apple.com/test',
+      'https://fcm.googleapis.com/fcm/send/aaa:bbb',
+      'https://updates.push.services.mozilla.com/wpush/v2/x',
+      'https://wns2-bl2p.notify.windows.com/w/?token=xyz',
+    ]
+  ) {
+    assert.ok(allowedEndpoint(url));
+  }
+  for (
+    const url of [
+      'http://web.push.apple.com/a',
+      'https://web.push.apple.com.evil.example/a',
+      'https://localhost/a',
+      'https://169.254.169.254/',
+      'https://fcm.googleapis.com/other',
+      'https://fcm.googleapis.com:444/fcm/send/x',
+      'https://user@web.push.apple.com/a',
+      'https://web.push.apple.com/a#x',
+      'https://fcm.googleapis.com/fcm/send/../../x',
+    ]
+  ) {
+    assert.equal(allowedEndpoint(url), false);
+  }
+});
+
+Deno.test('real VAPID and aes128gcm request generation, redirects disabled, no outbound network', async () => {
+  let called = 0;
+  const send = webPushSender({
+    subject: 'mailto:test@example.org',
+    ...generateVAPIDKeys(),
+  }, (_url, init) => {
+    called++;
+    assert.equal(init?.redirect, 'error');
+    const headers = new Headers(init?.headers);
+    assert.match(headers.get('Authorization')!, /^vapid /);
+    assert.equal(headers.get('Content-Encoding'), 'aes128gcm');
+    assert.ok(init?.body instanceof Uint8Array);
+    assert.ok(!new TextDecoder().decode(init.body).includes('private message'));
+    return Promise.resolve(new Response(null, { status: 201 }));
+  });
+  const device = {
+    endpoint: 'https://web.push.apple.com/test',
+    keys: { auth: 'A'.repeat(22), p256dh: generateVAPIDKeys().publicKey },
+  };
+  await assert.rejects(
+    send({ ...device, endpoint: 'https://127.0.0.1/test' }, 'private message'),
+  );
+  assert.equal(await send(device, 'private message'), 201);
+  assert.equal(called, 1);
+});
+
+Deno.test('PostgREST loads the current shift and role, conditional cleanup only targets that device version', async () => {
+  const calls: Request[] = [];
+  const client = createClient('https://project.supabase.co', 'local-test', {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: (input, init) => {
+        const req = new Request(input, init);
+        calls.push(req);
+        if (req.method === 'DELETE') {
+          return Promise.resolve(new Response(null, { status: 204 }));
+        }
+        if (req.url.includes('pickup_assignments')) {
+          return Promise.resolve(
+            Response.json([{ shifts: { type: 'early' } }]),
+          );
+        }
+        return Promise.resolve(Response.json([{
+          id: 'one',
+          updated_at: '2026-12-24T11:00:00+00:00',
+          subscription: { endpoint: 'https://web.push.apple.com/private' },
+          profiles: { role: 'viewer' },
+        }]));
+      },
+    },
+  });
+  const repository = pickupRepository(client);
+  assert.equal(await repository.currentShift(event), 'early');
+  const [recipient] = await repository.recipients();
+  assert.equal(recipient.profiles.role, 'viewer');
+  await repository.remove(recipient);
+  const [assignment, devices, deletion] = calls.map((r) =>
+    new URL(r.url).searchParams
+  );
+  assert.equal(assignment.get('date'), 'eq.2026-12-24');
+  assert.equal(assignment.get('person'), 'eq.fatih');
+  assert.ok(devices.get('select')?.includes('profiles!inner(role)'));
+  assert.equal(calls[2].method, 'DELETE');
+  assert.equal(deletion.get('id'), 'eq.one');
+  assert.equal(deletion.get('updated_at'), 'eq.' + recipient.updated_at);
+  assert.ok(!calls.some((r) => r.url.includes('private')));
+});

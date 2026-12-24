@@ -1,12 +1,12 @@
 # Shiftly
 
-Shiftly ist ein responsiver, deutschsprachiger Familien-Schichtkalender. Eine Administratorin verwaltet Früh-, Spät- und Nachtdienste per Drag-and-drop oder Tastatur-/Klickbedienung; angemeldete Familienmitglieder sehen Kalender und Details im Nur-Lese-Modus.
+Shiftly ist ein responsiver, deutschsprachiger Familien-Schichtkalender. Eine Administratorin verwaltet Früh-, Spät- und Nachtdienste per Drag-and-drop oder Tastatur-/Klickbedienung. Angemeldete Familienmitglieder planen Abholungen und Katzensitting.
 
 Die Anwendung startet ohne externe Dienste sofort im lokalen Demo-Modus. Für eine echte geräteübergreifende Nutzung steht ein Supabase-Adapter inklusive Datenbankschema und serverseitigen Row-Level-Security-Regeln bereit.
 
 ## Voraussetzungen
 
-- Node.js 22 oder neuer
+- Node.js 22 ab 22.22.3 oder Node.js 24 ab 24.15.0
 - npm 11 oder neuer
 - optional: ein Supabase-Projekt
 
@@ -25,10 +25,10 @@ Falls der globale npm-Cache auf macOS root-eigene Dateien enthält, verwendet di
 
 ## Demo-Zugangsdaten
 
-| Rolle | Benutzername | Passwort |
-| --- | --- | --- |
-| Administratorin | `mama` | `mama123` |
-| Nur-Lese-Zugriff | `familie` | `familie123` |
+| Rolle           | Benutzername | Passwort     |
+| --------------- | ------------ | ------------ |
+| Administratorin | `mama`       | `mama123`    |
+| Familienansicht | `familie`    | `familie123` |
 
 > Der lokale Demo-Modus ist ausdrücklich nur zum Testen bestimmt. Passwörter und Sitzung werden nicht sicher serverseitig verwaltet. Daten liegen ausschließlich im `localStorage` des jeweiligen Browsers und werden nicht zwischen Geräten synchronisiert.
 
@@ -36,14 +36,14 @@ Falls der globale npm-Cache auf macOS root-eigene Dateien enthält, verwendet di
 
 Als `mama` kann eine Schichtkarte auf einen Kalendertag gezogen werden. Auf Touch-Geräten funktioniert dieselbe CDK-Drag-and-drop-Bedienung. Alternativ eine Schichtkarte anklicken und danach den Tag auswählen. Ein belegter Tag wird erst nach Bestätigung ersetzt. Ein Klick auf eine vorhandene Schicht öffnet Notiz, Schichtart und Löschfunktion.
 
-Als `familie` bleiben Palette und sämtliche Schreibaktionen ausgeblendet. Die Kalenderdetails sind lesbar; die Daten- und Guard-Schicht weist Schreibversuche zusätzlich ab.
+Als `familie` einen Diensttag öffnen und Fatih oder Hatice für die Abholung auswählen. Bei Frühdiensten lässt sich unabhängig davon Katzensitting eintragen. Schichten und Termine kann nur Mama ändern.
 
 ## Architektur
 
 ```text
 apps/shift-calendar          App-Shell, Runtime-Konfiguration, Lazy Routes
 libs/core/auth               Auth-Repositories, Signal-State, Guards, Login
-libs/core/data-access        Storage-Abstraktion, Runtime-Config, Supabase-Client
+libs/core/data-access        Storage, Runtime-Config, Supabase, Geräteabonnements
 libs/shared/models           Frameworkarme Domainmodelle und lokale Datumslogik
 libs/shared/ui               wiederverwendbarer, Reduced-Motion-fähiger Motion-Service
 libs/calendar/feature        Kalender-Use-Cases und Seitenorchestrierung
@@ -51,16 +51,16 @@ libs/calendar/data-access    Repository-Interface, Local-/Supabase-Adapter, Sign
 libs/calendar/ui             präsentationale Kalender-, Palette- und Dialog-Komponenten
 ```
 
-Komponenten greifen weder direkt auf `localStorage` noch auf Supabase zu. `AuthRepository` und `ShiftRepository` trennen die Betriebsarten. Der lokale Zustand wird mit Angular Signals verwaltet; alle Komponenten sind standalone und nutzen OnPush Change Detection. Kalender- und Loginroute werden lazy geladen.
+Komponenten greifen weder direkt auf `localStorage` noch auf Supabase zu. `AuthRepository` und `ShiftRepository` trennen die Betriebsarten. Der lokale Zustand wird mit Angular Signals verwaltet; alle Komponenten sind standalone und nutzen OnPush Change Detection. Die Kalenderroute wird lazy geladen.
 
 Lokale Kalendertage werden ohne UTC-Konvertierung als `YYYY-MM-DD` konstruiert. Dadurch bleiben Tage auch in Zeitzonen mit Sommerzeit stabil.
 
 ## Supabase einrichten
 
 1. Ein neues Supabase-Projekt erstellen.
-2. Im SQL Editor den gesamten Inhalt von [`supabase/migrations/20260920120000_initial_shiftly.sql`](supabase/migrations/20260920120000_initial_shiftly.sql) ausführen. Alternativ mit installierter Supabase CLI: `supabase db push`.
+2. Alle versionierten [Migrationen](supabase/migrations) in zeitlicher Reihenfolge anwenden. Mit der Supabase CLI das Zielprojekt verknüpfen und den unten beschriebenen Ablauf für Migrationen verwenden.
 3. Unter **Authentication → Users** die Familienkonten mit E-Mail-Adresse und Passwort anlegen.
-4. Für jede Auth-UUID ein Profil einfügen. Nur das Verwaltungskonto erhält `admin`:
+4. Für jede Auth-UUID ein Profil einfügen. Nur das Verwaltungskonto erhält die Rolle `admin`.
 
    ```sql
    insert into public.profiles (id, username, display_name, role)
@@ -69,7 +69,7 @@ Lokale Kalendertage werden ohne UTC-Konvertierung als `YYYY-MM-DD` konstruiert. 
      ('UUID-DES-FAMILIEN-KONTOS', 'familie', 'Familie', 'viewer');
    ```
 
-5. [`apps/shift-calendar/public/config.example.js`](apps/shift-calendar/public/config.example.js) als Vorlage für `apps/shift-calendar/public/config.js` verwenden:
+5. [`apps/shift-calendar/public/config.example.js`](apps/shift-calendar/public/config.example.js) als Vorlage für `apps/shift-calendar/public/config.js` verwenden.
 
    ```js
    globalThis.SHIFTLY_CONFIG = {
@@ -80,22 +80,169 @@ Lokale Kalendertage werden ohne UTC-Konvertierung als `YYYY-MM-DD` konstruiert. 
 
 6. App neu starten. Sobald beide Werte gesetzt sind, schaltet Shiftly automatisch in den Supabase-Modus. Beim Login wird dann die E-Mail-Adresse des Supabase-Auth-Benutzers verwendet.
 
-Der öffentliche `anon`-Key ist für Browser-Clients vorgesehen; die Sicherheit entsteht durch RLS. Niemals den `service_role`-Key in `config.js`, Quellcode oder Build-Artefakte schreiben. Die Migration erlaubt allen authentifizierten Familienmitgliedern Lesezugriff. Insert, Update und Delete werden serverseitig ausschließlich für Profile mit Rolle `admin` freigegeben. Profile können aus dem Client nicht verändert werden, sodass kein Viewer seine Rolle hochstufen kann.
+Der öffentliche `anon`-Key ist für Browser-Clients vorgesehen; die Sicherheit entsteht durch RLS. Niemals den `service_role`-Key in `config.js`, Quellcode oder Build-Artefakte schreiben. Alle angemeldeten Familienmitglieder können den Kalender lesen. Schreibrechte für Schichten und Termine hat nur `admin`, für die Tagesplanung nur `viewer`. Beide Rollen verwalten ihre eigenen Push-Geräte. Profile können aus dem Client nicht verändert werden, sodass kein Viewer seine Rolle hochstufen kann.
+
+## Push für Abholungen
+
+Nach dem Speichern einer neuen Abholung oder einem Personenwechsel erhält jedes angemeldete **und für Push aktivierte Gerät** eine Nachricht. Auch das auslösende Gerät gehört dazu. Ein Account darf mehrere Geräte haben. Das Antippen öffnet den passenden Monat und den Tagesdialog, bei Bedarf nach der Anmeldung. Die App darf beim Empfang geschlossen sein.
+
+| Empfänger          | Beispiel für den 24.12.2026                                                                  |
+| ------------------ | -------------------------------------------------------------------------------------------- |
+| Mama (`admin`)     | **Deine Abholung steht fest 🚗** – Du wirst von Fatih vom Spätdienst am 24.12.2026 abgeholt! |
+| Familie (`viewer`) | **Abholung eingetragen 🚗** – Fatih holt Mama am 24.12.2026 ab!                              |
+
+`pickup_assignments` bleibt die einzige Quelle für das Ereignis `pickup.assigned`. Bei einer Entfernung, unveränderter Person oder reinen Katzensitting- und Metadatenänderungen speichert PostgreSQL die Änderung ohne Versand. Ein Rollback verwirft auch die Anfrage von `pg_net`. Nach dem Commit prüft [notify-pickup](supabase/functions/notify-pickup/index.ts) die Signatur, liest aktuelle Zuordnung, Schicht und Profilrollen und versendet verschlüsselte Web-Push-Nachrichten. Die [Message Factory](supabase/functions/notify-pickup/message.ts) nutzt dieselben [Abholpersonen und Schichtbezeichnungen](libs/shared/models/src/lib/pickup.ts) wie der Kalender. Ein Kalendertag bleibt eine Zeichenkette ohne UTC-Umrechnung.
+
+### 1. Voraussetzungen und Schlüssel
+
+- `npm ci` installiert unter anderem `@angular/service-worker` 22.1.4 passend zu Angular Core. Die Funktionsabhängigkeiten `web-push` 4 und `@supabase/supabase-js` sind separat in [deno.json](supabase/functions/notify-pickup/deno.json) und `deno.lock` festgelegt.
+- Für Deployment und lokale Entwicklung eine aktuelle Supabase CLI verwenden. Für die Funktionsprüfungen Deno 2, für den lokalen Supabase-Stack Docker und für den SQL-Test zusätzlich `psql` installieren.
+- Pro Umgebung ein dauerhaftes VAPID-Paar und ein unabhängiges, zufälliges Webhook-Geheimnis anlegen. Die folgenden Befehle einmalig außerhalb von CI ausführen. Vorhandene Schlüssel sicher aufbewahren und bei späteren Deployments wiederverwenden.
+
+```bash
+umask 077
+mkdir -p "$HOME/.config/shiftly"
+npx web-push@4.0.0 generate-vapid-keys --json > "$HOME/.config/shiftly/vapid.json"
+openssl rand -hex 32 > "$HOME/.config/shiftly/webhook-secret"
+```
+
+Die Datei `$HOME/.config/shiftly/push.env` mit einem lokalen Editor erstellen. Platzhalter durch die Werte aus den beiden Dateien ersetzen. Keinen Schlüssel in Terminalprotokolle, öffentliche Build-Variablen oder das Repository kopieren.
+
+```dotenv
+VAPID_PUBLIC_KEY=<publicKey aus vapid.json>
+VAPID_PRIVATE_KEY=<privateKey aus vapid.json>
+VAPID_SUBJECT=mailto:kontakt@example.org
+PICKUP_WEBHOOK_SECRET=<64 Hex-Zeichen aus webhook-secret>
+```
+
+Als `VAPID_SUBJECT` eine erreichbare Kontaktadresse einsetzen. Supabase stellt der Funktion `SUPABASE_URL` und `SUPABASE_SERVICE_ROLE_KEY` serverseitig bereit. Diese Werte brauchen keinen Eintrag in `push.env`. Nur der **öffentliche** VAPID-Schlüssel wird zusätzlich in Angular verwendet. Nach einem Wechsel des VAPID-Paars müssen Geräte Push erneut aktivieren.
+
+### 2. Migrationen und Edge Function
+
+Die folgenden Befehle verwenden die [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) in Version 3 über `npx`. Eine globale Installation ist optional. Jeden Befehl einzeln ausführen und die Anmeldung im Browser abschließen. Für `DEINE_PROJEKT_ID` den Teil vor `.supabase.co` aus der URL des gewünschten Projekts einsetzen.
+
+```bash
+npx supabase@3 login
+npx supabase@3 link DEINE_PROJEKT_ID
+npx supabase@3 db push --remote --dry-run --skip-vault
+```
+
+Die Vorschau zeigt die ausstehenden Migrationen für das verknüpfte Projekt. Ohne `--remote` verwendet CLI v3 die lokale Datenbank. Bei einer bestehenden Installation anhalten, wenn bereits angewandte Migrationen erneut erscheinen. Dann zuerst die Migrationshistorie prüfen.
+
+Erst nach Prüfung der Vorschau und Freigabe die Migrationen anwenden.
+
+```bash
+npx supabase@3 db push --remote --skip-vault
+```
+
+Die vier Edge Function Secrets entweder unter **Edge Functions → Secrets** eintragen oder aus der oben erstellten Datei hochladen. Bei bereits im Dashboard gespeicherten Werten den folgenden Upload überspringen.
+
+```bash
+npx supabase@3 secrets set --env-file "$HOME/.config/shiftly/push.env"
+```
+
+Die Namen prüfen und die Funktion veröffentlichen. Die Option `--use-api` ermöglicht die Veröffentlichung ohne lokales Docker.
+
+```bash
+npx supabase@3 secrets list
+npx supabase@3 functions deploy notify-pickup --use-api
+```
+
+Die Befehle im Repository-Stamm ausführen, damit die gemeinsamen Domainmodelle beim Bündeln der Funktion verfügbar sind. Die historischen Migrationen bleiben unverändert.
+
+- [20261224090000_add_push_subscriptions.sql](supabase/migrations/20261224090000_add_push_subscriptions.sql) legt eindeutige Endpoints, JSON-Prüfungen, Fremdschlüssel und RLS an. Jeder Account hat Zugriff auf seine eigenen Geräte. Die Service-Role kann für den Versand lesen und unzustellbare Einträge löschen.
+- [20261224091000_add_pickup_notification_trigger.sql](supabase/migrations/20261224091000_add_pickup_notification_trigger.sql) aktiviert `pg_net` und Supabase Vault und installiert den Trigger. Keinen zweiten Dashboard-Webhook anlegen.
+
+In [supabase/config.toml](supabase/config.toml) ist die Gateway-JWT-Prüfung nur für `notify-pickup` ausgeschaltet. Die Funktion authentifiziert stattdessen jede Anfrage über HMAC-SHA-256 über `<Unixzeit in Sekunden>.<unveränderter JSON-Body>`. Sie akzeptiert höchstens fünf Minuten Zeitabweichung. Der geheime Schlüssel bleibt aus der HTTP-Warteschlange heraus. Ein Benutzer-JWT allein berechtigt nicht zum Versand.
+
+### 3. Vault konfigurieren
+
+Im Supabase-Dashboard unter **Vault** zwei Einträge mit exakt diesen Namen anlegen. Für eine Rotation bestehende Einträge aktualisieren. Die Werte sind umgebungsspezifisch und gehören in den Secret-Speicher.
+
+| Name                    | Wert                                                                                               |
+| ----------------------- | -------------------------------------------------------------------------------------------------- |
+| `pickup_webhook_url`    | `https://DEINE_PROJEKT_ID.supabase.co/functions/v1/notify-pickup` mit der tatsächlichen Projekt-ID |
+| `pickup_webhook_secret` | Exakt derselbe Wert wie `PICKUP_WEBHOOK_SECRET` ohne Anführungszeichen oder Zeilenumbruch          |
+
+Bei fehlenden Vault-Werten bleibt der Trigger inaktiv. Die Migration liest den Schlüssel aus `vault.decrypted_secrets`. Für Clientrollen keinen Zugriff auf diese View freigeben. Die vollständige URL des Supabase-Projekts verwenden. Der Trigger akzeptiert die Standarddomain und für lokale Tests die angegebenen Docker-Adressen.
+
+### 4. Angular und Netlify
+
+In [config.js](apps/shift-calendar/public/config.js) gemäß [Vorlage](apps/shift-calendar/public/config.example.js) die **öffentlichen** Werte setzen. Eine bereits vorhandene Supabase-Konfiguration beibehalten und nur `vapidPublicKey` ergänzen.
+
+```js
+globalThis.SHIFTLY_CONFIG = {
+  supabaseUrl: 'https://DEINE_PROJEKT_ID.supabase.co',
+  supabaseAnonKey: 'DEIN_OEFFENTLICHER_SUPABASE_KEY',
+  vapidPublicKey: 'DEIN_OEFFENTLICHER_VAPID_KEY',
+};
+```
+
+Ohne Supabase-Konfiguration läuft die Demo ohne Push. Bei fehlendem VAPID-Key ist keine neue Push-Aktivierung möglich. Bereits verknüpfte Geräte können weiter deaktiviert werden.
+
+1. `npx nx build shift-calendar --configuration=production` ausführen. Der Produktionsbuild enthält Manifest, Icons, `ngsw.json` und `ngsw-worker.js`. Der Entwicklungsserver registriert keinen Worker.
+2. Auf Netlify aus dem Repository-Stamm mit `npm run build` bauen und `dist/apps/shift-calendar/browser` unter HTTPS am Domain-Stamm veröffentlichen. Die Einstellungen stehen in [netlify.toml](netlify.toml). Bei manueller Veröffentlichung den gesamten Inhalt des Browser-Verzeichnisses übernehmen. Netlify-Umgebungsvariablen werden nicht automatisch in `config.js` eingefügt.
+3. `/calendar?date=2026-12-24` direkt öffnen und prüfen, dass der SPA-Fallback greift. Manifest, Worker und Runtime-Konfiguration müssen unter ihren eigenen URLs die korrekten Dateien liefern. In den Browser-Entwicklertools unter **Application** den aktiven Service Worker und das Manifest prüfen.
+
+[ngsw-config.json](apps/shift-calendar/ngsw-config.json) speichert nur statische App-Dateien. `config.js`, die Konfigurationsvorlage, Auth- und Supabase-Anfragen bleiben außerhalb des Worker-Caches. Netlify liefert `config.js` mit `no-store` aus und lässt Worker und Versionsdatei neu validieren. Angular lädt neue Versionen im Hintergrund. Nach dem Hinweis „Jetzt neu laden“ zuerst offene Änderungen speichern. Der Kalender benötigt für Supabase eine Internetverbindung.
+
+### 5. Installation und Aktivierung
+
+- **iPhone und iPad ab 16.4** – Shiftly in Safari öffnen, „Teilen“ und „Zum Home-Bildschirm“ wählen. Shiftly über das neue Symbol starten und dort anmelden.
+- **Android** – In Chrome über das Menü „App installieren“ oder „Zum Startbildschirm hinzufügen“ auswählen. Anschließend Shiftly öffnen.
+- **Desktop** – In einem Browser mit Web-Push-Unterstützung öffnen. Über das Installationssymbol in der Adressleiste installieren, falls angeboten.
+
+Unter dem Kalender **Push-Benachrichtigungen** aktivieren und die Systemabfrage bestätigen. Dies auf jedem gewünschten Gerät wiederholen. Auf dem Sperrbildschirm können Name, Schicht und Datum sichtbar sein. Die Vorschau lässt sich in den Systemeinstellungen einschränken.
+
+Deaktivieren und Abmelden betreffen das aktuelle Browserprofil. Das Abmelden verwendet den lokalen Supabase-Sitzungsbereich, damit andere Geräte mit denselben Zugangsdaten angemeldet bleiben. Ein Kontowechsel erfordert eine neue Freigabe. Bei einem Netzwerkfehler versucht Shiftly die lokale Abmeldung und bereinigt veraltete Einträge beim nächsten Abgleich oder nach einer Antwort mit HTTP 404 oder 410.
 
 ## Prüfungen
 
+### Automatisierte Tests
+
 ```bash
-npm run lint
-npm run typecheck
+npx nx run-many -t lint typecheck build
 npm test
-npm run build
+(
+  cd supabase/functions/notify-pickup
+  deno fmt --check
+  deno lint
+  deno check index.ts
+  deno test --allow-env
+)
 ```
 
-Die Tests decken erfolgreichen und fehlgeschlagenen Login, Sitzungswiederherstellung, Rollenprüfung, Admin-CRUD, Viewer-Schreibschutz, Anlegen, Ersetzen, Löschen, Monatswechsel und lokale Persistenz ab.
+Die Deno-Tests benötigen Umgebungszugriff für eine Node-Abhängigkeit, keine produktiven Secrets. Sie erzeugen flüchtige Testschlüssel, prüfen die Verschlüsselung und fangen ausgehende HTTP-Anfragen ab.
 
-## Hinweise zur Produktion
+Für den Integrationstest einen **frischen lokalen** Supabase-Stack aus dem Repository-Stamm starten. Die SQL-Datei testet RLS mit verschiedenen Benutzer-IDs, ungültige Daten, das Einreihen und einen absichtlich gestörten Versand. Sie arbeitet in einer Transaktion und rollt alle Teständerungen zurück. Die Warnung `pickup.assigned enqueue failed (P0001)` ist dabei erwartet.
 
-- `config.js` wird zur Laufzeit geladen, daher ist für verschiedene Deployments kein neuer Angular-Build nötig.
-- Die Anwendung verwendet keine Service-Role-Zugangsdaten.
-- Der Demo-Modus ist weder Mehrbenutzer- noch geräteübergreifend und darf nicht für sensible Einsatzdaten verwendet werden.
-# shiftly
+```bash
+npx supabase@3 start
+psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -v ON_ERROR_STOP=1 -f supabase/tests/push.sql
+npx supabase@3 functions serve --env-file "$HOME/.config/shiftly/push.env"
+```
+
+Bei einer abweichenden lokalen Datenbankadresse die von `npx supabase@3 status` ausgegebene lokale URI einsetzen. Für den lokalen Versand eigene Testschlüssel nutzen. In Studio die Vault-Werte wie oben eintragen, als URL `http://host.docker.internal:54321/functions/v1/notify-pickup` oder intern `http://kong:8000/functions/v1/notify-pickup`. Die öffentlichen Werte des lokalen Stacks und den passenden VAPID-Key in die lokale Runtime-Konfiguration übernehmen. Testkonten und Profile wie oben anlegen. In einem zweiten Terminal mit `npx nx run shift-calendar:serve-static` den Produktionsbuild über localhost aufrufen. Für physische Geräte eine erreichbare HTTPS-Testumgebung verwenden.
+
+### Abnahme auf Geräten
+
+1. Mama und zwei Geräte desselben Familienaccounts anmelden. Auf allen drei Geräten aktivieren, dann eine App schließen.
+2. Als Mama einen Frühdienst anlegen. Als Familie zunächst nur Katzensitting eintragen. Es darf keine Benachrichtigung erscheinen.
+3. Fatih auswählen, später zu Hatice wechseln. Pro Änderung eine Nachricht auf jedem Gerät erwarten, inklusive des auslösenden Geräts. Anrede, Datum und Schicht kontrollieren. Auf die Nachricht tippen und den richtigen Tag prüfen.
+4. Dieselbe Person erneut speichern, nur Katzensitting ändern und anschließend die Abholung entfernen. Es darf keine weitere Abholnachricht erscheinen.
+5. Auf einem Gerät deaktivieren oder abmelden. Eine neue Abholung muss die anderen Geräte weiter erreichen. Auch einen Wechsel zwischen Mama und Familie prüfen.
+
+### Grenzen und Fehlersuche
+
+| Beobachtung                     | Prüfung                                                                                                                                                                                                                                                             |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nicht verfügbar                 | Produktionsbuild, HTTPS oder localhost, gültigen VAPID-Public-Key, Worker-Registrierung und auf iOS die Installation über den Home-Bildschirm prüfen.                                                                                                               |
+| Durch Browser blockiert         | Mitteilungen in Browser und System erlauben, Fokusmodus prüfen und Shiftly wieder öffnen.                                                                                                                                                                           |
+| Keine Zustellung                | In Supabase die Anzahl eigener Geräte, die beiden Vault-Namen, Funktionslogs und HTTP-Status in `net._http_response` prüfen. Keine Endpoints, Schlüssel oder vollständigen Request-Header protokollieren.                                                           |
+| HTTP 401 am Webhook             | Secret in Vault und Function, Zeitstempel, unveränderten Request-Body und die Funktionskonfiguration prüfen.                                                                                                                                                        |
+| Push-Anbieter weist Anfragen ab | Öffentliches und privates VAPID-Paar sowie Kontaktadresse prüfen. Bei einem neuen Browseranbieter müssen die erlaubten HTTPS-Hosts in Migration und `push.ts` geprüft und gegebenenfalls durch eine neue Migration erweitert werden. Weiterleitungen sind gesperrt. |
+| Veraltete App                   | Neue Version laden, Netlify-Publish-Verzeichnis und Cache-Header prüfen. Nach dem Löschen von Website-Daten erneut anmelden und Push aktivieren.                                                                                                                    |
+
+Der Versand erfolgt ohne garantierte Zustellung, dauerhafte Outbox oder Exactly-once-Garantie. Warteschlangen- und Versandfehler lassen die Abholung bestehen. Verzögerte Ereignisse mit inzwischen anderer Abholperson werden verworfen. Ein fester Benachrichtigungs-Tag pro Kalenderdatum ersetzt ältere Meldungen, soweit der Browser dies unterstützt. Die Gültigkeitsdauer beim Anbieter beträgt eine Stunde. HTTP 429 und 5xx werden als temporäre Fehler protokolliert. Das Gerät bleibt für künftige Ereignisse registriert, es gibt keine automatische Wiederholungsschleife. Bereits an den Push-Dienst übergebene Nachrichten lassen sich nicht zurückrufen. Absagen, Termine, Dienständerungen und Katzensitting erzeugen keine eigenen Nachrichten.
+
+Technische Referenzen sind die Dokumentationen zu [Angular Push](https://angular.dev/ecosystem/service-workers/push-notifications), [Web Push auf iOS und iPadOS](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/), [pg_net](https://supabase.com/docs/guides/database/extensions/pg_net), [Vault](https://supabase.com/docs/guides/database/vault) und [Edge-Function-Konfiguration](https://supabase.com/docs/guides/functions/function-configuration).

@@ -1,0 +1,29 @@
+{
+  "id": "/",
+  "name": "Shiftly – Familien-Schichtkalender",
+  "short_name": "Shiftly",
+  "lang": "de",
+  "start_url": "/calendar",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#155eef",
+  "background_color": "#f4f7fc",
+  "icons": [
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
