@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
   input,
   output,
@@ -15,6 +16,7 @@ import {
 
 export interface PickupSelectorModel {
   date: string;
+  ownPerson: PickupPerson | null;
   selected?: PickupPerson;
   shiftType: ShiftType;
   catSitting?: boolean;
@@ -37,23 +39,37 @@ export class PickupSelectorComponent {
   readonly dismissed = output<void>();
   readonly selected = output<PickupSelection>();
   readonly removed = output<void>();
-  readonly persons: readonly PickupPerson[] = ['fatih', 'hatice'];
   readonly people = PICKUP_PEOPLE;
-  readonly selectedPerson = signal<PickupPerson | null>(null);
+  readonly takingPickup = signal(false);
   readonly catSitting = signal(false);
+  readonly otherPerson = computed(() => {
+    const model = this.model();
+    return model?.selected && model.selected !== model.ownPerson
+      ? model.selected
+      : null;
+  });
+  readonly canSave = computed(() => {
+    const model = this.model();
+    if (!model) return false;
+    if (this.takingPickup() && model.ownPerson) return true;
+    if (model.shiftType !== 'early') return false;
+    return this.otherPerson()
+      ? this.catSitting() !== !!model.catSitting
+      : this.catSitting();
+  });
 
   constructor() {
     effect(() => {
       const model = this.model();
-      this.selectedPerson.set(model?.selected ?? null);
+      this.takingPickup.set(
+        !!model?.ownPerson && model.selected === model.ownPerson,
+      );
       this.catSitting.set(model?.catSitting ?? false);
     });
   }
 
-  selectPerson(person: PickupPerson): void {
-    this.selectedPerson.update((selected) =>
-      selected === person ? null : person,
-    );
+  togglePickup(): void {
+    this.takingPickup.update((selected) => !selected);
   }
 
   toggleCatSitting(): void {
@@ -61,12 +77,11 @@ export class PickupSelectorComponent {
   }
 
   submit(): void {
-    const person = this.selectedPerson();
-    const catSitting = this.model()?.shiftType === 'early' && this.catSitting();
-    if (!person && !catSitting) return;
+    const model = this.model();
+    if (!model || !this.canSave() || this.busy()) return;
     this.selected.emit({
-      person,
-      catSitting,
+      person: this.takingPickup() ? model.ownPerson : this.otherPerson(),
+      catSitting: model.shiftType === 'early' && this.catSitting(),
     });
   }
 

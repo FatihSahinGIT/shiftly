@@ -7,8 +7,8 @@ insert into auth.users(id) values
   ('00000000-0000-4000-8000-000000000003');
 insert into public.profiles(id, username, display_name, role) values
   ('00000000-0000-4000-8000-000000000001', 'push_test_admin', 'Mama', 'admin'),
-  ('00000000-0000-4000-8000-000000000002', 'push_test_fatih', 'Fatih', 'viewer'),
-  ('00000000-0000-4000-8000-000000000003', 'push_test_hatice', 'Hatice', 'viewer');
+  ('00000000-0000-4000-8000-000000000002', 'fatih', 'Fatih', 'viewer'),
+  ('00000000-0000-4000-8000-000000000003', 'hatice', 'Hatice', 'viewer');
 insert into public.shifts(date, type, created_by)
   select d::date, 'early', '00000000-0000-4000-8000-000000000001'
   from generate_series(date '2099-12-20', date '2099-12-24', interval '1 day') d;
@@ -105,6 +105,20 @@ set local role authenticated;
 insert into public.pickup_assignments(date, person, updated_by) values ('2099-12-20','fatih',auth.uid());
 do $$
 begin
+  assert exists (
+    select 1 from pg_catalog.pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'pickup_assignments'
+  );
+  begin
+    insert into public.pickup_assignments(date, person, updated_by) values ('2099-12-21','hatice',auth.uid());
+    raise exception 'Fatih assigned Hatice';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.pickup_assignments set person = 'hatice' where date = '2099-12-20';
+    raise exception 'Fatih switched to Hatice';
+  exception when insufficient_privilege then null;
+  end;
   begin
     update public.pickup_assignments set person = 'hatice',
       updated_by = '00000000-0000-4000-8000-000000000003' where date = '2099-12-20';
@@ -116,15 +130,35 @@ $$;
 update public.pickup_assignments set person = 'fatih', cat_sitting = true where date = '2099-12-20';
 -- A later edit from a different account must not change the first event's actor.
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000003';
-update public.pickup_assignments set cat_sitting = false, updated_by = auth.uid() where date = '2099-12-20';
+insert into public.pickup_assignments(date, person, cat_sitting, updated_by)
+  values ('2099-12-20', 'fatih', false, auth.uid())
+  on conflict (date) do update set person = excluded.person, cat_sitting = excluded.cat_sitting,
+    updated_by = excluded.updated_by;
+do $$
+begin
+  delete from public.pickup_assignments where date = '2099-12-20';
+  assert not found, 'Hatice deleted Fatih';
+  begin
+    update public.pickup_assignments set person = null, cat_sitting = true where date = '2099-12-20';
+    raise exception 'Hatice cleared Fatih';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.pickup_assignments set date = '2099-12-21' where date = '2099-12-20';
+    raise exception 'Hatice moved Fatih';
+  exception when insufficient_privilege then null;
+  end;
+end;
+$$;
 update public.pickup_assignments set updated_at = now() where date = '2099-12-20';
 update public.pickup_assignments set person = 'hatice' where date = '2099-12-20';
 update public.pickup_assignments set person = null, cat_sitting = true where date = '2099-12-20';
 insert into public.pickup_assignments(date, cat_sitting, updated_by) values ('2099-12-21',true,auth.uid());
-update public.pickup_assignments set person = 'fatih' where date = '2099-12-21';
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
+update public.pickup_assignments set person = 'fatih', updated_by = auth.uid() where date = '2099-12-21';
 delete from public.pickup_assignments where date = '2099-12-21';
 savepoint before_assignment;
-insert into public.pickup_assignments(date, person, updated_by) values ('2099-12-22','hatice',auth.uid());
+insert into public.pickup_assignments(date, person, updated_by) values ('2099-12-22','fatih',auth.uid());
 rollback to savepoint before_assignment;
 do $$
 begin
@@ -148,7 +182,7 @@ begin
   assert events[2]->>'previous_person' = 'fatih' and events[2]->>'person' = 'hatice';
   assert events[2]->>'actor_id' = '00000000-0000-4000-8000-000000000003';
   assert events[3]->>'operation' = 'UPDATE' and events[3]->>'previous_person' is null;
-  assert events[3]->>'actor_id' = '00000000-0000-4000-8000-000000000003';
+  assert events[3]->>'actor_id' = '00000000-0000-4000-8000-000000000002';
   assert events[3]->>'person' = 'fatih';
 end;
 $$;

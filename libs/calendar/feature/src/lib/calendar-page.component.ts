@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   ElementRef,
   inject,
   signal,
@@ -33,6 +34,7 @@ import {
   isCalendarDate,
   monthLabel,
   PICKUP_PEOPLE,
+  pickupPersonFor,
   SHIFT_LABELS,
   ShiftEntry,
   ShiftType,
@@ -75,7 +77,37 @@ export class CalendarPageComponent {
   readonly monthName = computed(() => monthLabel(this.month()));
   readonly selectedType = signal<ShiftType | null>(null);
   readonly editor = signal<ShiftEditorModel | null>(null);
-  readonly pickupSelector = signal<PickupSelectorModel | null>(null);
+  readonly editorPickupName = computed(() => {
+    const date = this.editor()?.date;
+    const person = date && this.store.pickupsByDate().get(date)?.person;
+    return person ? PICKUP_PEOPLE[person].name : undefined;
+  });
+  readonly pickupDate = signal<string | null>(null);
+  readonly pickupSelector = computed<PickupSelectorModel | null>(
+    () => {
+      const date = this.pickupDate();
+      if (!date) return null;
+      const shift = this.store.byDate().get(date);
+      if (!shift) return null;
+      const pickup = this.store.pickupsByDate().get(date);
+      return {
+        date,
+        ownPerson: pickupPersonFor(this.auth.currentUser()?.username),
+        selected: pickup?.person ?? undefined,
+        catSitting: pickup?.catSitting ?? false,
+        shiftType: shift.type,
+      };
+    },
+    {
+      // Keep an unsaved selection when events only concern other dates.
+      equal: (a, b) =>
+        a?.date === b?.date &&
+        a?.ownPerson === b?.ownPerson &&
+        a?.selected === b?.selected &&
+        a?.catSitting === b?.catSitting &&
+        a?.shiftType === b?.shiftType,
+    },
+  );
   readonly appointmentEditor = signal<AppointmentEditorModel | null>(null);
   readonly pending = signal<PendingShift | null>(null);
   readonly status = signal('');
@@ -99,6 +131,11 @@ export class CalendarPageComponent {
   });
 
   constructor() {
+    effect((onCleanup) => {
+      if (this.auth.currentUser() && !this.store.loading()) {
+        onCleanup(this.store.watchPickups());
+      }
+    });
     const date = inject(ActivatedRoute).snapshot.queryParamMap.get('date');
     if (isCalendarDate(date))
       this.month.set(startOfMonth(fromLocalIsoDate(date)));
@@ -134,13 +171,7 @@ export class CalendarPageComponent {
   selectDay(date: string): void {
     if (!this.auth.isAdmin()) {
       if (!this.store.byDate().has(date)) return;
-      const pickup = this.store.pickupsByDate().get(date);
-      this.pickupSelector.set({
-        date,
-        selected: pickup?.person ?? undefined,
-        catSitting: pickup?.catSitting,
-        shiftType: this.store.byDate().get(date)?.type ?? 'early',
-      });
+      this.pickupDate.set(date);
       return;
     }
     const type = this.selectedType();
@@ -152,12 +183,10 @@ export class CalendarPageComponent {
   }
 
   edit(entry: ShiftEntry): void {
-    const person = this.store.pickupsByDate().get(entry.date)?.person;
     this.editor.set({
       date: entry.date,
       entry,
       initialType: entry.type,
-      pickupName: person ? this.people[person].name : undefined,
     });
   }
 
@@ -209,7 +238,7 @@ export class CalendarPageComponent {
         selection.person,
         selection.catSitting,
       );
-      this.pickupSelector.set(null);
+      this.pickupDate.set(null);
       const updates = [
         selection.person
           ? `${this.people[selection.person].name} übernimmt die Abholung.`
@@ -229,7 +258,7 @@ export class CalendarPageComponent {
     if (!model || this.auth.isAdmin()) return;
     try {
       await this.store.removePickup(model.date);
-      this.pickupSelector.set(null);
+      this.pickupDate.set(null);
       this.announce('Tagesplanung wurde entfernt.');
     } catch {
       // CalendarStore exposes the user-facing error.

@@ -1,5 +1,6 @@
 import { MemoryStorageAdapter } from '@shiftly/core-data-access';
-import { describe, expect, it } from 'vitest';
+import { PickupAssignment } from '@shiftly/shared-models';
+import { describe, expect, it, vi } from 'vitest';
 import { LocalAppointmentRepository } from './appointment.repository';
 import { CalendarStore } from './calendar.store';
 import { LocalPickupRepository } from './pickup.repository';
@@ -40,7 +41,7 @@ describe('CalendarStore Berechtigungen', () => {
         requireAdmin: () => {
           throw new Error('Nur Administratoren dürfen Schichten verändern.');
         },
-        requireFamily: () => ({ id: 'family' }),
+        requireFamily: () => ({ id: 'family', username: 'fatih' }),
       },
     );
     await expect(
@@ -60,14 +61,151 @@ describe('CalendarStore Berechtigungen', () => {
         requireAdmin: () => {
           throw new Error('Nur Administratoren dürfen Schichten verändern.');
         },
-        requireFamily: () => ({ id: 'family' }),
+        requireFamily: () => ({ id: 'family', username: 'fatih' }),
       },
     );
     await store.load();
+    await expect(store.setPickup('2026-09-20', 'hatice')).rejects.toThrow(
+      'eigene Abholung',
+    );
     await store.setPickup('2026-09-20', 'fatih');
     expect(store.pickupsByDate().get('2026-09-20')?.person).toBe('fatih');
     await store.removePickup('2026-09-20');
     expect(store.pickups()).toEqual([]);
+  });
+
+  it('schützt die Abholung der anderen Person bei Änderungen am Katzensitting', async () => {
+    const storage = new MemoryStorageAdapter();
+    const shifts = new LocalShiftRepository(storage);
+    const pickups = new LocalPickupRepository(storage);
+    const date = '2026-09-20';
+    await shifts.create({ date, type: 'early' }, 'admin');
+    await pickups.set({ date, person: 'fatih', catSitting: false }, 'fatih');
+    const store = new CalendarStore(
+      shifts,
+      pickups,
+      new LocalAppointmentRepository(storage),
+      {
+        requireAdmin: vi.fn(),
+        requireFamily: () => ({ id: 'viewer', username: 'hatice' }),
+      },
+    );
+    await store.load();
+    await expect(store.removePickup(date)).rejects.toThrow('eigene Abholung');
+    await expect(store.setPickup(date, null, true)).rejects.toThrow(
+      'eigene Abholung',
+    );
+    await store.setPickup(date, 'fatih', true);
+    expect(store.pickupsByDate().get(date)).toMatchObject({
+      person: 'fatih',
+      catSitting: true,
+    });
+    await store.setPickup(date, 'hatice', true);
+    expect(store.pickupsByDate().get(date)?.person).toBe('hatice');
+  });
+
+  it('aktualisiert den offenen Kalender und ignoriert veraltete Antworten und Änderungen nach der Abmeldung', async () => {
+    const storage = new MemoryStorageAdapter();
+    const shifts = new LocalShiftRepository(storage);
+    const date = '2026-09-20';
+    const list = vi
+      .fn<() => Promise<PickupAssignment[]>>()
+      .mockResolvedValue([]);
+    const stop = vi.fn();
+    const watchChanges = vi
+      .fn<(refresh: () => void) => () => void>()
+      .mockReturnValue(stop);
+    const store = new CalendarStore(
+      shifts,
+      { list, watchChanges, set: vi.fn(), remove: vi.fn() },
+      new LocalAppointmentRepository(storage),
+      {
+        requireAdmin: vi.fn(),
+        requireFamily: vi.fn(),
+      },
+    );
+    await store.load();
+    const unsubscribe = store.watchPickups();
+    const refresh = watchChanges.mock.calls[0][0];
+    await shifts.create({ date, type: 'early' }, 'admin');
+    const row: PickupAssignment = {
+      date,
+      person: 'fatih',
+      catSitting: false,
+      updatedAt: '2026-09-18',
+      updatedBy: 'viewer',
+    };
+    let resolve!: (rows: PickupAssignment[]) => void;
+    list.mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    const stale = refresh();
+    list.mockResolvedValueOnce([row]);
+    await refresh();
+    expect(store.byDate().get(date)?.type).toBe('early');
+    expect(store.pickupsByDate().get(date)).toEqual(row);
+    expect(store.loading()).toBe(false);
+    resolve([]);
+    await stale;
+    expect(store.pickupsByDate().get(date)).toEqual(row);
+    await refresh();
+    expect(store.pickups()).toEqual([]);
+    list.mockResolvedValueOnce([row]);
+    const late = refresh();
+    unsubscribe();
+    await late;
+    expect(store.pickups()).toEqual([]);
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('übernimmt einen neueren Stand, wenn Realtime vor der Speicherantwort eintrifft', async () => {
+    const storage = new MemoryStorageAdapter();
+    const shifts = new LocalShiftRepository(storage);
+    const date = '2026-09-20';
+    await shifts.create({ date, type: 'early' }, 'admin');
+    const assigned: PickupAssignment = {
+      date,
+      person: 'fatih',
+      catSitting: false,
+      updatedAt: '2026-09-18',
+      updatedBy: 'fatih',
+    };
+    const list = vi
+      .fn<() => Promise<PickupAssignment[]>>()
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([
+        { ...assigned, person: 'hatice', updatedBy: 'hatice' },
+      ]);
+    let refresh!: () => void;
+    const store = new CalendarStore(
+      shifts,
+      {
+        list,
+        watchChanges: (listener) => {
+          refresh = listener;
+          return vi.fn();
+        },
+        set: async () => {
+          refresh();
+          refresh();
+          return assigned;
+        },
+        remove: vi.fn(),
+      },
+      new LocalAppointmentRepository(storage),
+      {
+        requireAdmin: vi.fn(),
+        requireFamily: () => ({ id: 'fatih', username: 'fatih' }),
+      },
+    );
+    await store.load();
+    const stop = store.watchPickups();
+    await store.setPickup(date, 'fatih');
+    expect(store.pickupsByDate().get(date)?.person).toBe('hatice');
+    expect(list).toHaveBeenCalledTimes(2);
+    stop();
   });
 
   it('verhindert eine Abholung an einem Tag ohne Dienst', async () => {
@@ -80,7 +218,7 @@ describe('CalendarStore Berechtigungen', () => {
         requireAdmin: () => {
           throw new Error('Nur Administratoren dürfen Schichten verändern.');
         },
-        requireFamily: () => ({ id: 'family' }),
+        requireFamily: () => ({ id: 'family', username: 'hatice' }),
       },
     );
 
@@ -103,7 +241,7 @@ describe('CalendarStore Berechtigungen', () => {
         requireAdmin: () => {
           throw new Error('Nur Administratoren dürfen Schichten verändern.');
         },
-        requireFamily: () => ({ id: 'family' }),
+        requireFamily: () => ({ id: 'family', username: 'hatice' }),
       },
     );
     await store.load();

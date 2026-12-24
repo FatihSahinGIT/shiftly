@@ -28,6 +28,8 @@ Falls der globale npm-Cache auf macOS root-eigene Dateien enthält, verwendet di
 | Rolle           | Benutzername | Passwort     |
 | --------------- | ------------ | ------------ |
 | Administratorin | `mama`       | `mama123`    |
+| Abholung        | `fatih`      | `fatih123`   |
+| Abholung        | `hatice`     | `hatice123`  |
 | Familienansicht | `familie`    | `familie123` |
 
 > Der lokale Demo-Modus ist ausdrücklich nur zum Testen bestimmt. Passwörter und Sitzung werden nicht sicher serverseitig verwaltet. Daten liegen ausschließlich im `localStorage` des jeweiligen Browsers und werden nicht zwischen Geräten synchronisiert.
@@ -36,7 +38,9 @@ Falls der globale npm-Cache auf macOS root-eigene Dateien enthält, verwendet di
 
 Als `mama` kann eine Schichtkarte auf einen Kalendertag gezogen werden. Auf Touch-Geräten funktioniert dieselbe CDK-Drag-and-drop-Bedienung. Alternativ eine Schichtkarte anklicken und danach den Tag auswählen. Ein belegter Tag wird erst nach Bestätigung ersetzt. Ein Klick auf eine vorhandene Schicht öffnet Notiz, Schichtart und Löschfunktion.
 
-Als `familie` einen Diensttag öffnen und Fatih oder Hatice für die Abholung auswählen. Bei Frühdiensten lässt sich unabhängig davon Katzensitting eintragen. Schichten und Termine kann nur Mama ändern.
+Mit dem persönlichen Konto einen Diensttag öffnen und sich selbst für die Abholung eintragen. Pro Tag gibt es eine Abholperson. Ist die andere Person bereits eingetragen, bleibt ihr Name sichtbar. Du kannst die Abholung selbst übernehmen. Entfernen kannst du nur deine eigene Abholung. Bei Frühdiensten lässt sich unabhängig davon Katzensitting eintragen. Das gemeinsame Konto `familie` kann keine Abholperson eintragen. Schichten und Termine kann nur Mama ändern.
+
+Mit Supabase aktualisieren sich der offene Kalender und die Tagesdialoge über [Realtime](https://supabase.com/docs/guides/realtime/postgres-changes), auch ohne Push-Berechtigung. Beim Wiederverbinden und bei Rückkehr in die App werden die Abholungen erneut geladen. Bei einer gestörten Realtime-Verbindung prüft die geöffnete App alle 30 Sekunden auf Änderungen.
 
 ## Architektur
 
@@ -85,7 +89,7 @@ Der öffentliche `anon`-Key ist für Browser-Clients vorgesehen; die Sicherheit 
 
 ## Push für Abholungen
 
-Nach einer neuen Abholung oder einem Personenwechsel erhalten Mama und die anderen Familienkonten eine Nachricht auf allen für Push aktivierten Geräten. **Alle Geräte des Kontos, das die Änderung gespeichert hat, bleiben stumm.** Trägt Hatice beispielsweise Fatih ein, bekommen Mama und Fatih die Nachricht. Auch wenn Hatice sich selbst einträgt, bleiben die Empfänger gleich. Das Antippen öffnet den passenden Monat und den Tagesdialog, bei Bedarf nach der Anmeldung. Die App darf beim Empfang geschlossen sein.
+Nach einer neuen Abholung oder einem Personenwechsel erhalten Mama und die anderen Familienkonten eine Nachricht auf allen für Push aktivierten Geräten. **Alle Geräte des Kontos, das die Änderung gespeichert hat, bleiben stumm.** Trägt Hatice sich selbst ein, bekommen Mama und Fatih die Nachricht. Das Antippen öffnet den passenden Monat und den Tagesdialog, bei Bedarf nach der Anmeldung. Die App darf beim Empfang geschlossen sein.
 
 | Empfänger          | Beispiel für den 24.12.2026                                                                  |
 | ------------------ | -------------------------------------------------------------------------------------------- |
@@ -154,6 +158,7 @@ Die Befehle im Repository-Stamm ausführen, damit die gemeinsamen Domainmodelle 
 - [20261224090000_add_push_subscriptions.sql](supabase/migrations/20261224090000_add_push_subscriptions.sql) legt eindeutige Endpoints, JSON-Prüfungen, Fremdschlüssel und RLS an. Jeder Account hat Zugriff auf seine eigenen Geräte. Die Service-Role kann für den Versand lesen und unzustellbare Einträge löschen.
 - [20261224091000_add_pickup_notification_trigger.sql](supabase/migrations/20261224091000_add_pickup_notification_trigger.sql) aktiviert `pg_net` und Supabase Vault und installiert den Trigger. Keinen zweiten Dashboard-Webhook anlegen.
 - [20261224110000_include_pickup_actor.sql](supabase/migrations/20261224110000_include_pickup_actor.sql) ergänzt die ID des speichernden Kontos im Webhook. Diese Migration vor dem Update der Funktion anwenden. Die neue Funktion weist Anfragen ohne gültige Konto-ID ab.
+- [20261224113000_live_personal_pickups.sql](supabase/migrations/20261224113000_live_personal_pickups.sql) aktiviert Realtime für `pickup_assignments` und prüft beim Eintragen und Entfernen die Profilnamen `fatih` und `hatice`. Bestehende Einträge bleiben unverändert.
 
 In [supabase/config.toml](supabase/config.toml) ist die Gateway-JWT-Prüfung nur für `notify-pickup` ausgeschaltet. Die Funktion authentifiziert stattdessen jede Anfrage über HMAC-SHA-256 über `<Unixzeit in Sekunden>.<unveränderter JSON-Body>`. Sie akzeptiert höchstens fünf Minuten Zeitabweichung. Der geheime Schlüssel bleibt aus der HTTP-Warteschlange heraus. Ein Benutzer-JWT allein berechtigt nicht zum Versand.
 
@@ -233,7 +238,7 @@ Bei einer abweichenden lokalen Datenbankadresse die von `npx supabase@3 status` 
 1. Mama, Fatih und Hatice mit eigenen Konten anmelden. Push je Konto auf einem oder mehreren Geräten aktivieren, dann eine App schließen.
 2. Als Mama einen Frühdienst anlegen. Als Fatih zunächst nur Katzensitting eintragen. Es darf keine Benachrichtigung erscheinen.
 3. Als Fatih eine Abholung eintragen. Nur Mama und Hatice sollen benachrichtigt werden. Als Hatice die Abholperson wechseln. Nun sollen nur Mama und Fatih benachrichtigt werden. Jeweils alle Geräte des speichernden Kontos prüfen.
-4. Auch eine andere Person als sich selbst eintragen. Der Name im Text muss der ausgewählten Person entsprechen. Beim Antippen muss sich der passende Kalendertag öffnen.
+4. Prüfen, dass Fatih und Hatice jeweils nur ihren eigenen Namen auswählen können. Den Tag auf einem anderen Gerät geöffnet lassen. Eine Änderung muss auch ohne Push-Berechtigung im Kalender und im Dialog erscheinen. Beim Antippen einer Push-Nachricht muss sich der passende Kalendertag öffnen.
 5. Dieselbe Person erneut speichern, nur Katzensitting ändern und anschließend die Abholung entfernen. Es darf keine weitere Abholnachricht erscheinen.
 6. Auf einem Gerät deaktivieren oder abmelden. Eine Abholung durch ein anderes Konto muss die übrigen aktivierten Geräte weiter erreichen.
 

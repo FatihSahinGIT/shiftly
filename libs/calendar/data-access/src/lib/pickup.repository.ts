@@ -13,8 +13,9 @@ import { SupabaseClient } from '@supabase/supabase-js';
 
 export interface PickupRepository {
   list(): Promise<PickupAssignment[]>;
+  watchChanges?(refresh: () => void): () => void;
   set(draft: PickupDraft, userId: string): Promise<PickupAssignment>;
-  remove(date: string): Promise<void>;
+  remove(date: string): Promise<boolean>;
 }
 
 const PICKUPS_KEY = 'shiftly.demo.pickups.v1';
@@ -52,8 +53,11 @@ export class LocalPickupRepository implements PickupRepository {
     return assignment;
   }
 
-  async remove(date: string): Promise<void> {
-    this.write((await this.list()).filter((pickup) => pickup.date !== date));
+  async remove(date: string): Promise<boolean> {
+    const pickups = await this.list();
+    const remaining = pickups.filter((pickup) => pickup.date !== date);
+    this.write(remaining);
+    return remaining.length !== pickups.length;
   }
 
   private write(pickups: PickupAssignment[]): void {
@@ -81,7 +85,48 @@ const toAssignment = (row: PickupRow): PickupAssignment => ({
 });
 
 export class SupabasePickupRepository implements PickupRepository {
+  private nextChannel = 0;
+
   constructor(private readonly client: SupabaseClient) {}
+
+  watchChanges(refresh: () => void): () => void {
+    let active = true;
+    let fallback: number | undefined;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) refresh();
+    };
+    // A previous subscription may still be leaving during a fast account switch.
+    const channel = this.client
+      .channel(`calendar-pickups-${++this.nextChannel}`, {
+        config: { postgres_changes_options: { wait: true } },
+      })
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'pickup_assignments' },
+        () => refresh(),
+      )
+      .subscribe((status) => {
+        if (!active) return;
+        if (status === 'SUBSCRIBED') {
+          window.clearInterval(fallback);
+          fallback = undefined;
+          // Close the gap between the initial load and each (re)connect.
+          refresh();
+        } else if (fallback === undefined) {
+          // Keep the foreground calendar usable on networks blocking WebSockets.
+          fallback = window.setInterval(onVisible, 30_000);
+        }
+      });
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', refresh);
+    return () => {
+      active = false;
+      window.clearInterval(fallback);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', refresh);
+      void this.client.removeChannel(channel);
+    };
+  }
 
   async list(): Promise<PickupAssignment[]> {
     const { data, error } = await this.client
@@ -113,12 +158,14 @@ export class SupabasePickupRepository implements PickupRepository {
     return toAssignment(data);
   }
 
-  async remove(date: string): Promise<void> {
-    const { error } = await this.client
+  async remove(date: string): Promise<boolean> {
+    const { data, error } = await this.client
       .from('pickup_assignments')
       .delete()
-      .eq('date', date);
+      .eq('date', date)
+      .select('date');
     if (error) throw new Error(error.message);
+    return data.length > 0;
   }
 }
 

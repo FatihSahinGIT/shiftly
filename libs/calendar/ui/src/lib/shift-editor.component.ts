@@ -16,7 +16,6 @@ import {
 export interface ShiftEditorModel {
   date: string;
   entry?: ShiftEntry;
-  pickupName?: string;
   initialType: ShiftType;
 }
 
@@ -28,6 +27,7 @@ export interface ShiftEditorModel {
 })
 export class ShiftEditorComponent {
   readonly model = input<ShiftEditorModel | null>(null);
+  readonly pickupName = input<string>();
   readonly busy = input(false);
   readonly readonly = input(false);
   readonly dismissed = output<void>();

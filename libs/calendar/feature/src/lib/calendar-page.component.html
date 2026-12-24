@@ -101,6 +101,7 @@
 
 <shiftly-shift-editor
   [model]="editor()"
+  [pickupName]="editorPickupName()"
   [busy]="store.saving()"
   [readonly]="!auth.isAdmin()"
   (dismissed)="editor.set(null)"
@@ -110,7 +111,7 @@
 <shiftly-pickup-selector
   [model]="pickupSelector()"
   [busy]="store.pickupSaving()"
-  (dismissed)="pickupSelector.set(null)"
+  (dismissed)="pickupDate.set(null)"
   (selected)="selectPickup($event)"
   (removed)="removePickup()"
 />

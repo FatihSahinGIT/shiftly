@@ -2,6 +2,10 @@ export type UserRole = 'admin' | 'viewer';
 export type ShiftType = 'early' | 'late' | 'night';
 export type PickupPerson = 'fatih' | 'hatice';
 
+export function pickupPersonFor(username?: string): PickupPerson | null {
+  return username === 'fatih' || username === 'hatice' ? username : null;
+}
+
 export const SHIFT_LABELS: Readonly<Record<ShiftType, string>> = {
   early: 'Frühdienst',
   late: 'Spätdienst',

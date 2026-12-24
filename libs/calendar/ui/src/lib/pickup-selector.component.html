@@ -17,19 +17,29 @@
     </button>
     <p class="eyebrow">Tag planen</p>
     <h2 id="pickup-title">{{ dateLabel() }}</h2>
-    <p id="pickup-copy">
-      Abholung optional auswählen oder Katzensitting eintragen.
+    <p id="pickup-copy" aria-live="polite">
+      @if (otherPerson(); as other) {
+        {{ people[other].name }} ist für die Abholung eingetragen.
+      }
+      @if (!selector.ownPerson) {
+        Melde dich mit deinem persönlichen Konto an, um die Abholung zu
+        übernehmen.
+      } @else if (otherPerson()) {
+        Möchtest du sie übernehmen?
+      } @else {
+        Übernimmst du die Abholung?
+      }
     </p>
 
     <div class="people">
-      @for (person of persons; track person) {
+      @if (selector.ownPerson; as person) {
         <button
           type="button"
           class="person person--{{ person }}"
-          [class.selected]="selectedPerson() === person"
-          [attr.aria-pressed]="selectedPerson() === person"
+          [class.selected]="takingPickup()"
+          [attr.aria-pressed]="takingPickup()"
           [disabled]="busy()"
-          (click)="selectPerson(person)"
+          (click)="togglePickup()"
         >
           <span class="person-icon" aria-hidden="true">{{
             people[person].initial
@@ -38,7 +48,7 @@
             ><strong>{{ people[person].name }}</strong
             ><small>übernimmt die Abholung</small></span
           >
-          @if (selectedPerson() === person) {
+          @if (takingPickup()) {
             <span class="check" aria-hidden="true">✓</span>
           }
         </button>
@@ -64,7 +74,7 @@
     }
 
     <div class="actions">
-      @if (selector.selected || selector.catSitting) {
+      @if (!otherPerson() && (selector.selected || selector.catSitting)) {
         <button
           type="button"
           class="remove"
@@ -85,7 +95,7 @@
       <button
         type="button"
         class="save"
-        [disabled]="busy() || (!selectedPerson() && !catSitting())"
+        [disabled]="busy() || !canSave()"
         (click)="submit()"
       >
         {{ busy() ? 'Speichert…' : 'Speichern' }}

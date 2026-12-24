@@ -5,6 +5,7 @@ import {
   AppointmentEntry,
   PickupAssignment,
   PickupPerson,
+  pickupPersonFor,
   ShiftDraft,
   ShiftEntry,
   toLocalIsoDate,
@@ -20,6 +21,8 @@ import { SHIFT_REPOSITORY, ShiftRepository } from './shift.repository';
 export class CalendarStore {
   private readonly entriesState = signal<ShiftEntry[]>([]);
   private readonly pickupsState = signal<PickupAssignment[]>([]);
+  private pickupRevision = 0;
+  private refreshAfterSave?: () => void;
   private readonly appointmentsState = signal<AppointmentEntry[]>([]);
 
   constructor(
@@ -74,6 +77,46 @@ export class CalendarStore {
     }
   }
 
+  watchPickups(): () => void {
+    let active = true;
+    let latest = 0;
+    const refresh = async () => {
+      if (!active) return;
+      const request = ++latest;
+      // Realtime can arrive before the write response, including a later
+      // takeover on another device. Read once after applying the local result.
+      if (this.pickupSaving()) {
+        this.refreshAfterSave = refresh;
+        return;
+      }
+      const revision = this.pickupRevision;
+      try {
+        const pickups = await this.pickupRepository.list();
+        if (!active || latest !== request) return;
+        // A pickup can belong to a shift created since this calendar opened.
+        const shifts = pickups.some(({ date }) => !this.byDate().has(date))
+          ? await this.repository.list()
+          : null;
+        if (!active || latest !== request) return;
+        if (revision !== this.pickupRevision) {
+          // A local write finished during the read. Fetch a fresh snapshot.
+          void refresh();
+          return;
+        }
+        if (shifts) this.entriesState.set(shifts);
+        this.pickupsState.set(pickups);
+      } catch {
+        // Retain the last snapshot while offline. Reconnection triggers a read.
+      }
+    };
+    const unsubscribe = this.pickupRepository.watchChanges?.(refresh);
+    return () => {
+      active = false;
+      if (this.refreshAfterSave === refresh) this.refreshAfterSave = undefined;
+      unsubscribe?.();
+    };
+  }
+
   async create(draft: ShiftDraft): Promise<ShiftEntry> {
     const user = this.auth.requireAdmin();
     return this.save(() => this.repository.create(draft, user.id));
@@ -96,6 +139,7 @@ export class CalendarStore {
       );
       if (deleted) {
         await this.pickupRepository.remove(deleted.date);
+        this.pickupRevision++;
         this.pickupsState.update((pickups) =>
           pickups.filter((pickup) => pickup.date !== deleted.date),
         );
@@ -136,6 +180,7 @@ export class CalendarStore {
       this.error.set(message);
       throw new Error(message);
     }
+    this.checkPickupChange(date, person, user.username);
     this.pickupSaving.set(true);
     this.error.set('');
     try {
@@ -143,6 +188,7 @@ export class CalendarStore {
         { date, person, catSitting },
         user.id,
       );
+      this.pickupRevision++;
       this.pickupsState.update((pickups) =>
         [...pickups.filter((pickup) => pickup.date !== date), saved].sort(
           (a, b) => a.date.localeCompare(b.date),
@@ -157,16 +203,20 @@ export class CalendarStore {
       this.error.set(message);
       throw new Error(message);
     } finally {
-      this.pickupSaving.set(false);
+      this.finishPickupSave();
     }
   }
 
   async removePickup(date: string): Promise<void> {
-    this.auth.requireFamily();
+    const user = this.auth.requireFamily();
+    this.checkPickupChange(date, null, user.username);
     this.pickupSaving.set(true);
     this.error.set('');
     try {
-      await this.pickupRepository.remove(date);
+      if (!(await this.pickupRepository.remove(date))) {
+        throw new Error('Die Tagesplanung wurde bereits geändert.');
+      }
+      this.pickupRevision++;
       this.pickupsState.update((pickups) =>
         pickups.filter((pickup) => pickup.date !== date),
       );
@@ -178,7 +228,31 @@ export class CalendarStore {
       this.error.set(message);
       throw new Error(message);
     } finally {
-      this.pickupSaving.set(false);
+      this.finishPickupSave();
+    }
+  }
+
+  private finishPickupSave(): void {
+    this.pickupSaving.set(false);
+    const refresh = this.refreshAfterSave;
+    this.refreshAfterSave = undefined;
+    refresh?.();
+  }
+
+  private checkPickupChange(
+    date: string,
+    person: PickupPerson | null,
+    username: string,
+  ): void {
+    const previous = this.pickupsByDate().get(date)?.person ?? null;
+    if (
+      previous !== person &&
+      (person ?? previous) !== pickupPersonFor(username)
+    ) {
+      const message =
+        'Du kannst nur deine eigene Abholung eintragen oder entfernen.';
+      this.error.set(message);
+      throw new Error(message);
     }
   }
 
@@ -279,7 +353,7 @@ export class CalendarStore {
 
 export interface CalendarAuthorizer {
   requireAdmin(): { id: string };
-  requireFamily(): { id: string };
+  requireFamily(): { id: string; username: string };
 }
 
 function errorMessage(error: unknown, fallback: string): string {

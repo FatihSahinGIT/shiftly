@@ -38,6 +38,24 @@ const DEMO_ACCOUNTS: Readonly<Record<string, DemoAccount>> = {
       role: 'viewer',
     },
   },
+  fatih: {
+    password: 'fatih123',
+    user: {
+      id: 'demo-fatih',
+      username: 'fatih',
+      displayName: 'Fatih',
+      role: 'viewer',
+    },
+  },
+  hatice: {
+    password: 'hatice123',
+    user: {
+      id: 'demo-hatice',
+      username: 'hatice',
+      displayName: 'Hatice',
+      role: 'viewer',
+    },
+  },
 };
 
 const SESSION_KEY = 'shiftly.demo.session.v1';
