@@ -5,7 +5,14 @@ import { createHmac } from 'node:crypto';
 // @deno-types="npm:@types/web-push@3.6.4"
 import { generateVAPIDKeys } from 'web-push';
 import { pickupHandler } from './handler.ts';
-import { isPickupEvent, type PickupEvent, pickupMessage } from './message.ts';
+import {
+  type CalendarEvent,
+  calendarMessage,
+  isCalendarEvent,
+  isPickupEvent,
+  type PickupEvent,
+  pickupMessage,
+} from './message.ts';
 import { allowedEndpoint, webPushSender } from './push.ts';
 import type {
   NotificationRow,
@@ -424,4 +431,149 @@ Deno.test('duplicate deliveries are skipped and storage errors do not prevent pu
   assert.equal((await handler(request(event))).status, 204);
   assert.equal(sent, 1);
   assert.deepEqual(logs, ['notification_storage_failed']);
+});
+
+const calendarEvent: CalendarEvent = {
+  event_id: event.event_id,
+  occurred_at: event.occurred_at,
+  actor_id: '00000000-0000-4000-8000-000000000001',
+  event_type: 'shifts.created',
+  count: 3,
+  first_date: '2026-12-29',
+  last_date: '2027-01-03',
+};
+
+Deno.test('calendar summaries use the actual range, singular and same-day wording', () => {
+  for (
+    const [type, single, plural] of [
+      ['shifts.created', 'Dienst', 'Dienste'],
+      ['appointments.created', 'Termin', 'Termine'],
+    ] as const
+  ) {
+    const batch = { ...calendarEvent, event_type: type };
+    assert.ok(isCalendarEvent(batch));
+    const message = calendarMessage(batch).notification;
+    assert.equal(
+      message.body,
+      'Mama hat 3 neue ' + plural +
+        ' vom 29.12.2026 bis 03.01.2027 eingetragen!',
+    );
+    assert.equal(
+      message.data.onActionClick.default.url,
+      '/calendar?month=2026-12',
+    );
+    assert.equal(message.data.type, type);
+    const one = { ...batch, count: 1, last_date: batch.first_date };
+    assert.ok(isCalendarEvent(one));
+    assert.equal(
+      calendarMessage(one).notification.body,
+      'Mama hat einen neuen ' + single + ' am 29.12.2026 eingetragen!',
+    );
+  }
+  assert.equal(
+    calendarMessage({
+      ...calendarEvent,
+      event_type: 'appointments.created',
+      last_date: calendarEvent.first_date,
+    }).notification.body,
+    'Mama hat 3 neue Termine am 29.12.2026 eingetragen!',
+  );
+});
+
+Deno.test('rejects invalid counts, dates and calendar event types before loading profiles', async () => {
+  let queries = 0;
+  const handler = pickupHandler(secret, {
+    ...repository(),
+    recipients: () => {
+      queries++;
+      return Promise.resolve([]);
+    },
+  }, () => Promise.resolve(201));
+  for (
+    const invalid of [
+      { count: 0 },
+      { count: -1 },
+      { count: 1.5 },
+      { count: '2' },
+      { count: 1 },
+      { first_date: '2027-02-29' },
+      { last_date: '2025-11-12' },
+      { actor_id: null },
+      { event_id: undefined },
+      { event_type: 'shifts.updated' },
+      { event_type: 'appointments.deleted' },
+    ]
+  ) {
+    const response = await handler(request({ ...calendarEvent, ...invalid }));
+    assert.equal(response.status, 400);
+  }
+  assert.equal(queries, 0);
+});
+
+Deno.test('calendar saves exclude Mama and deduplicate per profile before push fan-out', async () => {
+  const rows: NotificationRow[] = [];
+  const devices: string[] = [];
+  const repo = repository();
+  repo.currentShift = () => {
+    throw new Error('unexpected lookup');
+  };
+  repo.recipients = (excluded) => {
+    assert.equal(excluded, calendarEvent.actor_id);
+    return Promise.resolve([
+      {
+        id: fatih,
+        role: 'viewer',
+        push_subscriptions: ['phone', 'tablet'].map((id) => ({
+          id,
+          updated_at: 'test',
+          subscription: { endpoint: id, keys: { auth: 'x', p256dh: 'y' } },
+        })),
+      },
+      { id: hatice, role: 'viewer', push_subscriptions: [] },
+    ]);
+  };
+  repo.saveNotifications = (batch) => {
+    const inserted = batch.filter((row) =>
+      !rows.some((old) =>
+        old.recipient_id === row.recipient_id && old.event_id === row.event_id
+      )
+    );
+    rows.push(...inserted);
+    return Promise.resolve(new Set(inserted.map((row) => row.recipient_id)));
+  };
+  const handler = pickupHandler(secret, repo, (device, payload) => {
+    devices.push(device.endpoint);
+    assert.equal(
+      JSON.parse(payload).notification.body,
+      rows[rows.length - 1].message,
+    );
+    return Promise.resolve(201);
+  });
+  for (
+    const entry of [calendarEvent, {
+      ...calendarEvent,
+      event_id: crypto.randomUUID(),
+      event_type: 'appointments.created',
+    }]
+  ) {
+    for (let i = 0; i < 2; i++) {
+      assert.equal((await handler(request(entry))).status, 204);
+    }
+  }
+  assert.deepEqual(devices, ['phone', 'tablet', 'phone', 'tablet']);
+  assert.deepEqual(rows.map((row) => row.recipient_id), [
+    fatih,
+    hatice,
+    fatih,
+    hatice,
+  ]);
+  assert.match(rows[0].message, /3 neue Dienste/);
+  assert.match(rows[3].message, /3 neue Termine/);
+  repo.saveNotifications = () => Promise.reject(new Error('unavailable'));
+  const failed = pickupHandler(secret, repo, () => {
+    devices.push('unexpected');
+    return Promise.resolve(201);
+  }, () => {});
+  assert.equal((await failed(request(calendarEvent))).status, 500);
+  assert.equal(devices.length, 4);
 });

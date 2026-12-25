@@ -7,13 +7,23 @@ import {
   type UserRole,
 } from '../../../libs/shared/models/src/lib/pickup.ts';
 
-export interface PickupEvent {
-  event_type: 'pickup.assigned';
+interface EventMetadata {
   event_id: string;
   occurred_at: string;
+  actor_id: string;
+}
+
+export interface CalendarEvent extends EventMetadata {
+  event_type: 'shifts.created' | 'appointments.created';
+  count: number;
+  first_date: string;
+  last_date: string;
+}
+
+export interface PickupEvent extends EventMetadata {
+  event_type: 'pickup.assigned';
   operation: 'INSERT' | 'UPDATE';
   date: string;
-  actor_id: string;
   person: PickupPerson;
   previous_person: PickupPerson | null;
 }
@@ -27,17 +37,59 @@ function isPerson(value: unknown): value is PickupPerson {
   return typeof value === 'string' && Object.hasOwn(PICKUP_PEOPLE, value);
 }
 
+function validMetadata(event: Partial<EventMetadata>): boolean {
+  return isUuid(event.actor_id) && isUuid(event.event_id) &&
+    typeof event.occurred_at === 'string' &&
+    Number.isFinite(Date.parse(event.occurred_at));
+}
+
+export function isCalendarEvent(value: unknown): value is CalendarEvent {
+  if (!value || typeof value !== 'object') return false;
+  const event = value as Partial<CalendarEvent>;
+  return (event.event_type === 'shifts.created' ||
+    event.event_type === 'appointments.created') &&
+    validMetadata(event) &&
+    typeof event.count === 'number' && Number.isSafeInteger(event.count) &&
+    event.count > 0 &&
+    isCalendarDate(event.first_date) && isCalendarDate(event.last_date) &&
+    event.first_date <= event.last_date &&
+    (event.count !== 1 || event.first_date === event.last_date);
+}
+
 export function isPickupEvent(value: unknown): value is PickupEvent {
   if (!value || typeof value !== 'object') return false;
   const event = value as Partial<PickupEvent>;
   return event.event_type === 'pickup.assigned' &&
     isCalendarDate(event.date) && isPerson(event.person) &&
-    isUuid(event.actor_id) && isUuid(event.event_id) &&
-    typeof event.occurred_at === 'string' &&
-    Number.isFinite(Date.parse(event.occurred_at)) &&
+    validMetadata(event) &&
     (event.operation === 'INSERT' || event.operation === 'UPDATE') &&
     (event.previous_person === null ||
       (event.operation === 'UPDATE' && isPerson(event.previous_person)));
+}
+
+function germanDate(date: string): string {
+  return date.split('-').reverse().join('.');
+}
+
+export function calendarMessage(event: CalendarEvent) {
+  const shifts = event.event_type === 'shifts.created';
+  const singular = shifts ? 'Dienst' : 'Termin';
+  const plural = shifts ? 'Dienste' : 'Termine';
+  const entries = event.count === 1
+    ? `einen neuen ${singular}`
+    : `${event.count} neue ${plural}`;
+  const first = germanDate(event.first_date);
+  const period = event.first_date === event.last_date
+    ? `am ${first}`
+    : `vom ${first} bis ${germanDate(event.last_date)}`;
+  return notification(
+    event.event_type,
+    event.first_date,
+    event.count === 1 ? `Neuer ${singular}` : `Neue ${plural}`,
+    `Mama hat ${entries} ${period} eingetragen!`,
+    `${event.event_type}-${event.event_id}`,
+    `/calendar?month=${event.first_date.slice(0, 7)}`,
+  );
 }
 
 export function pickupMessage(
@@ -46,24 +98,42 @@ export function pickupMessage(
   role: UserRole,
 ) {
   const name = PICKUP_PEOPLE[event.person].name;
-  const date = event.date.split('-').reverse().join('.');
+  const date = germanDate(event.date);
+  return notification(
+    event.event_type,
+    event.date,
+    role === 'admin'
+      ? 'Deine Abholung steht fest 🚗'
+      : 'Abholung eingetragen 🚗',
+    role === 'admin'
+      ? `Du wirst von ${name} vom ${SHIFT_LABELS[shift]} am ${date} abgeholt!`
+      : `${name} holt Mama am ${date} ab!`,
+    `pickup-${event.date}`,
+    `/calendar?date=${event.date}`,
+  );
+}
+
+function notification(
+  type: (PickupEvent | CalendarEvent)['event_type'],
+  date: string,
+  title: string,
+  body: string,
+  tag: string,
+  url: string,
+) {
   return {
     notification: {
-      title: role === 'admin'
-        ? 'Deine Abholung steht fest 🚗'
-        : 'Abholung eingetragen 🚗',
-      body: role === 'admin'
-        ? `Du wirst von ${name} vom ${SHIFT_LABELS[shift]} am ${date} abgeholt!`
-        : `${name} holt Mama am ${date} ab!`,
+      title,
+      body,
       icon: '/icons/icon-192x192.png',
-      tag: `pickup-${event.date}`,
+      tag,
       data: {
-        type: event.event_type,
-        date: event.date,
+        type,
+        date,
         onActionClick: {
           default: {
             operation: 'navigateLastFocusedOrOpen',
-            url: `/calendar?date=${event.date}`,
+            url,
           },
         },
       },

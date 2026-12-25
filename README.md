@@ -93,12 +93,21 @@ Die Glocke zeigt die Anzahl ungelesener Nachrichten. Beim ersten Öffnen lädt S
 
 `notify-pickup` verwendet pro Empfänger denselben Titel und Text für den Verlauf und alle Push-Geräte. Auch Profile ohne Push erhalten einen Eintrag. Das auslösende Konto bleibt ausgenommen. Der Verlauf beginnt mit der Veröffentlichung und enthält keine früheren Push-Nachrichten. Im lokalen Demo-Modus bleibt er leer.
 
-**Update einer bestehenden Installation** – Im verknüpften Projekt zuerst die Vorschau prüfen. Nach Freigabe die Migration anwenden, direkt danach die bestehende Funktion aktualisieren und anschließend das Frontend über Netlify veröffentlichen. Die bisherigen Vault-Werte und Secrets bleiben gültig.
+## Neue Dienste und Termine
+
+Für mehrere Dienste als Mama ohne ausgewählte Schichtkarte einen freien Tag öffnen und **＋ Weiterer Dienst** wählen. Im Termindialog funktioniert **＋ Weiterer Termin** genauso. Alle Entwürfe im Dialog werden gemeinsam gespeichert. Eine belegte Schicht oder ein ungültiger Termin verhindert das Speichern der ganzen Gruppe. Einzelklicks mit ausgewählter Schicht und Drag-and-drop bleiben eigenständige Speichervorgänge.
+
+Jeder erfolgreiche Speichervorgang erzeugt je Eintragstyp eine Zusammenfassung für alle anderen Profile. Änderungen, Ersetzungen, Löschungen und verworfene Entwürfe zählen nicht. Für Termine gilt der Tag des Beginns in `Europe/Berlin`. Mehrere Termine am selben Tag haben nur ein Datum. Beim Antippen öffnet sich der Monat des ersten neuen Eintrags.
+
+- „Mama hat 3 neue Dienste vom 29.12.2026 bis 03.01.2027 eingetragen!“
+- „Mama hat einen neuen Termin am 29.12.2026 eingetragen!“
+
+**Update bei vorhandenem Notification Center** – Im verknüpften Projekt die Vorschau prüfen. Nach Freigabe zuerst die bestehende Funktion aktualisieren, dann die Migration anwenden und zuletzt das Frontend über Netlify veröffentlichen. Vault-Werte und Secrets bleiben gültig.
 
 ```bash
 npx supabase@3 db push --remote --dry-run --skip-vault
-npx supabase@3 db push --remote --skip-vault
 npx supabase@3 functions deploy notify-pickup --use-api
+npx supabase@3 db push --remote --skip-vault
 ```
 
 ## Push für Abholungen
@@ -174,6 +183,7 @@ Die Befehle im Repository-Stamm ausführen, damit die gemeinsamen Domainmodelle 
 - [20261224110000_include_pickup_actor.sql](supabase/migrations/20261224110000_include_pickup_actor.sql) ergänzt die ID des speichernden Kontos im Webhook. Diese Migration vor dem Update der Funktion anwenden. Die neue Funktion weist Anfragen ohne gültige Konto-ID ab.
 - [20261224113000_live_personal_pickups.sql](supabase/migrations/20261224113000_live_personal_pickups.sql) aktiviert Realtime für `pickup_assignments` und prüft beim Eintragen und Entfernen die Profilnamen `fatih` und `hatice`. Bestehende Einträge bleiben unverändert.
 - [20261225090000_notification_center.sql](supabase/migrations/20261225090000_notification_center.sql) ergänzt Ereignis-ID und Änderungszeit im signierten Webhook. In `notifications` ist pro Ereignis und Empfänger nur ein Eintrag möglich. [RLS](https://supabase.com/docs/guides/database/postgres/row-level-security) begrenzt den Zugriff auf das eigene Konto. [Spaltenrechte](https://supabase.com/docs/guides/database/postgres/column-level-security) erlauben dem Client nur das Markieren als gelesen. Bei einem Speicherfehler läuft der Push-Versand weiter und die Funktion protokolliert `notification_storage_failed`.
+- [20261225100000_notify_new_calendar_entries.sql](supabase/migrations/20261225100000_notify_new_calendar_entries.sql) bündelt nur die tatsächlich eingefügten Zeilen eines Schreibvorgangs über [PostgreSQL-Trigger](https://www.postgresql.org/docs/17/sql-createtrigger.html). Der signierte Webhook enthält Anzahl und Datumsgrenzen ohne Notizen oder Termintitel. Erst nach dem Commit kann `pg_net` ihn ausliefern. Die Ereignis-ID verhindert den doppelten Eintrag im Verlauf. Bei Sammelmeldungen startet der Push-Versand nur für neu gespeicherte Empfänger.
 
 In [supabase/config.toml](supabase/config.toml) ist die Gateway-JWT-Prüfung nur für `notify-pickup` ausgeschaltet. Die Funktion authentifiziert stattdessen jede Anfrage über HMAC-SHA-256 über `<Unixzeit in Sekunden>.<unveränderter JSON-Body>`. Sie akzeptiert höchstens fünf Minuten Zeitabweichung. Der geheime Schlüssel bleibt aus der HTTP-Warteschlange heraus. Ein Benutzer-JWT allein berechtigt nicht zum Versand.
 
@@ -237,11 +247,12 @@ npx nx run-many -t lint typecheck build test
 
 Die Deno-Tests benötigen Umgebungszugriff für eine Node-Abhängigkeit, keine produktiven Secrets. Sie erzeugen flüchtige Testschlüssel, prüfen die Verschlüsselung und fangen ausgehende HTTP-Anfragen ab.
 
-Für den Integrationstest einen **frischen lokalen** Supabase-Stack aus dem Repository-Stamm starten. Die SQL-Datei testet RLS mit verschiedenen Benutzer-IDs, ungültige Daten, das Einreihen und einen absichtlich gestörten Versand. Sie arbeitet in einer Transaktion und rollt alle Teständerungen zurück. Die Warnung `pickup.assigned enqueue failed (P0001)` ist dabei erwartet.
+Für den Integrationstest einen **frischen lokalen** Supabase-Stack aus dem Repository-Stamm starten. Die SQL-Tests prüfen RLS, Sammelvorgänge, Datumsgrenzen, Rollbacks und einen absichtlich gestörten Versand. Sie rollen alle Teständerungen zurück. Die Warnung `calendar notification enqueue failed (P0001)` ist dabei erwartet.
 
 ```bash
 npx supabase@3 start
 psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -v ON_ERROR_STOP=1 -f supabase/tests/push.sql
+psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -v ON_ERROR_STOP=1 -f supabase/tests/calendar_notifications.sql
 npx supabase@3 functions serve --env-file "$HOME/.config/shiftly/push.env"
 ```
 
@@ -250,7 +261,7 @@ Bei einer abweichenden lokalen Datenbankadresse die von `npx supabase@3 status` 
 ### Abnahme auf Geräten
 
 1. Mama, Fatih und Hatice mit eigenen Konten anmelden. Push je Konto auf einem oder mehreren Geräten aktivieren, dann eine App schließen.
-2. Als Mama einen Frühdienst anlegen. Als Fatih zunächst nur Katzensitting eintragen. Es darf keine Benachrichtigung erscheinen.
+2. Als Mama mehrere Dienste gemeinsam anlegen, darunter einen Frühdienst. Fatih und Hatice erhalten je eine Zusammenfassung. Für eine Gruppe neuer Termine wiederholen. Als Fatih zunächst nur Katzensitting eintragen. Hierbei darf keine weitere Nachricht erscheinen.
 3. Als Fatih eine Abholung eintragen. Nur Mama und Hatice sollen benachrichtigt werden. Als Hatice die Abholperson wechseln. Nun sollen nur Mama und Fatih benachrichtigt werden. Jeweils alle Geräte des speichernden Kontos prüfen.
 4. Prüfen, dass Fatih und Hatice jeweils nur ihren eigenen Namen auswählen können. Den Tag auf einem anderen Gerät geöffnet lassen. Eine Änderung muss auch ohne Push-Berechtigung im Kalender und im Dialog erscheinen. Beim Antippen einer Push-Nachricht muss sich der passende Kalendertag öffnen.
 5. Dieselbe Person erneut speichern, nur Katzensitting ändern und anschließend die Abholung entfernen. Es darf keine weitere Abholnachricht erscheinen.
@@ -268,6 +279,6 @@ Bei einer abweichenden lokalen Datenbankadresse die von `npx supabase@3 status` 
 | Push-Anbieter weist Anfragen ab | Öffentliches und privates VAPID-Paar sowie Kontaktadresse prüfen. Bei einem neuen Browseranbieter müssen die erlaubten HTTPS-Hosts in Migration und `push.ts` geprüft und gegebenenfalls durch eine neue Migration erweitert werden. Weiterleitungen sind gesperrt. |
 | Veraltete App                   | Neue Version laden, Netlify-Publish-Verzeichnis und Cache-Header prüfen. Nach dem Löschen von Website-Daten erneut anmelden und Push aktivieren.                                                                                                                    |
 
-Der Versand erfolgt ohne garantierte Zustellung, dauerhafte Outbox oder Exactly-once-Garantie. Warteschlangen- und Versandfehler lassen die Abholung bestehen. Verzögerte Ereignisse mit inzwischen anderer Abholperson werden verworfen. Ein fester Benachrichtigungs-Tag pro Kalenderdatum ersetzt ältere Meldungen, soweit der Browser dies unterstützt. Die Gültigkeitsdauer beim Anbieter beträgt eine Stunde. HTTP 429 und 5xx werden als temporäre Fehler protokolliert. Das Gerät bleibt für künftige Ereignisse registriert, es gibt keine automatische Wiederholungsschleife. Bereits an den Push-Dienst übergebene Nachrichten lassen sich nicht zurückrufen. Absagen, Termine, Dienständerungen und Katzensitting erzeugen keine eigenen Nachrichten.
+Der Versand erfolgt ohne garantierte Zustellung, dauerhafte Outbox oder Exactly-once-Garantie. Warteschlangen- und Versandfehler lassen die Abholung bestehen. Verzögerte Ereignisse mit inzwischen anderer Abholperson werden verworfen. Bei Abholungen ersetzt ein fester Benachrichtigungs-Tag pro Kalenderdatum ältere Meldungen, soweit der Browser dies unterstützt. Die Gültigkeitsdauer beim Anbieter beträgt eine Stunde. HTTP 429 und 5xx werden als temporäre Fehler protokolliert. Das Gerät bleibt für künftige Ereignisse registriert, es gibt keine automatische Wiederholungsschleife. Bereits an den Push-Dienst übergebene Nachrichten lassen sich nicht zurückrufen. Absagen, Änderungen bestehender Dienste oder Termine und Katzensitting erzeugen keine eigenen Nachrichten.
 
 Technische Referenzen sind die Dokumentationen zu [Angular Push](https://angular.dev/ecosystem/service-workers/push-notifications), [Web Push auf iOS und iPadOS](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/), [pg_net](https://supabase.com/docs/guides/database/extensions/pg_net), [Vault](https://supabase.com/docs/guides/database/vault) und [Edge-Function-Konfiguration](https://supabase.com/docs/guides/functions/function-configuration).

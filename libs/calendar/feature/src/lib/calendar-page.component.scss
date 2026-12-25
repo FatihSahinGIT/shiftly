@@ -189,7 +189,8 @@ footer {
 }
 .status {
   position: fixed;
-  z-index: 40;
+  z-index: 19;
+  pointer-events: none;
   left: 50%;
   bottom: 1.3rem;
   transform: translateX(-50%);

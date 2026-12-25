@@ -60,6 +60,69 @@
         (input)="updateNote($event)"
         placeholder="z. B. Stationswechsel"
       ></textarea>
+      @if (!editor.entry) {
+        @for (shift of additional(); track $index; let i = $index) {
+          <div class="extra-entry">
+            <div class="entry-heading">
+              <strong>Dienst {{ i + 2 }}</strong>
+              <button
+                type="button"
+                class="discard"
+                [disabled]="busy()"
+                (click)="removeShift(i)"
+                [attr.aria-label]="'Dienst ' + (i + 2) + ' entfernen'"
+              >
+                Entfernen
+              </button>
+            </div>
+            <div class="shift-fields">
+              <label
+                >Datum
+                <input
+                  type="date"
+                  [value]="shift.date"
+                  #day
+                  (input)="changeShift(i, { date: day.value })"
+                />
+              </label>
+              <label
+                >Schichtart
+                <select
+                  #type
+                  (change)="changeShift(i, { type: types[type.selectedIndex] })"
+                >
+                  @for (option of types; track option) {
+                    <option [value]="option" [selected]="option === shift.type">
+                      {{ labels[option] }}
+                    </option>
+                  }
+                </select>
+              </label>
+            </div>
+            <label
+              >Notiz <span>optional</span>
+              <input
+                type="text"
+                maxlength="180"
+                [value]="shift.note ?? ''"
+                #extraNote
+                (input)="changeShift(i, { note: extraNote.value })"
+              />
+            </label>
+          </div>
+        }
+        <button
+          type="button"
+          class="add-entry"
+          [disabled]="busy()"
+          (click)="addShift()"
+        >
+          ＋ Weiterer Dienst
+        </button>
+      }
+      @if (validationError() || error(); as message) {
+        <p class="validation" role="alert">{{ message }}</p>
+      }
     }
     <div class="actions">
       @if (readonly()) {
@@ -83,7 +146,13 @@
           [disabled]="busy()"
           (click)="submit()"
         >
-          {{ busy() ? 'Speichert…' : 'Speichern' }}
+          {{
+            busy()
+              ? 'Speichert…'
+              : additional().length
+                ? additional().length + 1 + ' Dienste speichern'
+                : 'Speichern'
+          }}
         </button>
       }
     </div>

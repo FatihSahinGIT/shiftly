@@ -10,6 +10,10 @@ import { SupabaseClient } from '@supabase/supabase-js';
 export interface AppointmentRepository {
   list(): Promise<AppointmentEntry[]>;
   create(draft: AppointmentDraft, userId: string): Promise<AppointmentEntry>;
+  createMany(
+    drafts: AppointmentDraft[],
+    userId: string,
+  ): Promise<AppointmentEntry[]>;
   update(id: string, draft: AppointmentDraft): Promise<AppointmentEntry>;
   delete(id: string): Promise<void>;
 }
@@ -36,16 +40,23 @@ export class LocalAppointmentRepository implements AppointmentRepository {
     draft: AppointmentDraft,
     userId: string,
   ): Promise<AppointmentEntry> {
+    return (await this.createMany([draft], userId))[0];
+  }
+
+  async createMany(
+    drafts: AppointmentDraft[],
+    userId: string,
+  ): Promise<AppointmentEntry[]> {
     const now = new Date().toISOString();
-    const entry: AppointmentEntry = {
+    const entries = drafts.map((draft) => ({
       id: createId(),
       ...draft,
       createdAt: now,
       updatedAt: now,
       createdBy: userId,
-    };
-    this.write([...(await this.list()), entry]);
-    return entry;
+    }));
+    this.write([...(await this.list()), ...entries]);
+    return entries;
   }
 
   async update(id: string, draft: AppointmentDraft): Promise<AppointmentEntry> {
@@ -116,21 +127,26 @@ export class SupabaseAppointmentRepository implements AppointmentRepository {
     draft: AppointmentDraft,
     userId: string,
   ): Promise<AppointmentEntry> {
+    return (await this.createMany([draft], userId))[0];
+  }
+
+  async createMany(
+    drafts: AppointmentDraft[],
+    userId: string,
+  ): Promise<AppointmentEntry[]> {
     const { data, error } = await this.client
       .from('appointments')
-      .insert({
-        title: draft.title,
-        start_at: draft.startAt,
-        end_at: draft.endAt,
-        created_by: userId,
-      })
-      .select()
-      .single<AppointmentRow>();
-    if (error || !data)
-      throw new Error(
-        error?.message ?? 'Termin konnte nicht gespeichert werden.',
-      );
-    return toEntry(data);
+      .insert(
+        drafts.map((draft) => ({
+          title: draft.title,
+          start_at: draft.startAt,
+          end_at: draft.endAt,
+          created_by: userId,
+        })),
+      )
+      .select();
+    if (error) throw new Error(error.message);
+    return (data as AppointmentRow[]).map(toEntry);
   }
 
   async update(id: string, draft: AppointmentDraft): Promise<AppointmentEntry> {

@@ -7,6 +7,57 @@ import { LocalPickupRepository } from './pickup.repository';
 import { LocalShiftRepository } from './shift.repository';
 
 describe('CalendarStore Berechtigungen', () => {
+  it('übernimmt vollständige Gruppen und speichert bei einem Konflikt keinen Teil der Gruppe', async () => {
+    const storage = new MemoryStorageAdapter();
+    const shifts = new LocalShiftRepository(storage);
+    const appointments = new LocalAppointmentRepository(storage);
+    const store = new CalendarStore(
+      shifts,
+      new LocalPickupRepository(storage),
+      appointments,
+      {
+        requireAdmin: () => ({ id: 'mama' }),
+        requireFamily: vi.fn(),
+      },
+    );
+    const saveShifts = vi.spyOn(shifts, 'createMany');
+    const saveAppointments = vi.spyOn(appointments, 'createMany');
+    await store.createShifts([
+      { date: '2027-01-03', type: 'night' },
+      { date: '2026-12-30', type: 'early' },
+    ]);
+    expect(saveShifts).toHaveBeenCalledOnce();
+    expect(store.entries().map((row) => row.date)).toEqual([
+      '2026-12-30',
+      '2027-01-03',
+    ]);
+    await expect(
+      store.createShifts([
+        { date: '2027-01-05', type: 'late' },
+        { date: '2027-01-03', type: 'early' },
+      ]),
+    ).rejects.toThrow('bereits');
+    expect(await shifts.list()).toEqual(store.entries());
+    expect(store.byDate().get('2027-01-03')?.type).toBe('night');
+    expect(store.byDate().has('2027-01-05')).toBe(false);
+    const draft = {
+      title: 'Termin',
+      startAt: '2026-12-20T11:00Z',
+      endAt: '2026-12-20T13:00Z',
+    };
+    await expect(
+      store.createAppointments([draft, { ...draft, title: ' ' }]),
+    ).rejects.toThrow('Titel');
+    expect(saveAppointments).not.toHaveBeenCalled();
+    await store.createAppointments([
+      draft,
+      { ...draft, title: 'Zweiter Termin' },
+    ]);
+    expect(saveAppointments).toHaveBeenCalledOnce();
+    expect(store.appointments()).toHaveLength(2);
+    expect(await appointments.list()).toEqual(store.appointments());
+  });
+
   it('erlaubt dem Admin CRUD', async () => {
     const storage = new MemoryStorageAdapter();
     const store = new CalendarStore(
@@ -46,6 +97,18 @@ describe('CalendarStore Berechtigungen', () => {
     );
     await expect(
       store.create({ date: '2026-09-20', type: 'night' }),
+    ).rejects.toThrow('Nur Administratoren');
+    await expect(
+      store.createShifts([{ date: '2026-09-20', type: 'night' }]),
+    ).rejects.toThrow('Nur Administratoren');
+    await expect(
+      store.createAppointments([
+        {
+          title: 'Test',
+          startAt: '2026-09-20T09:00Z',
+          endAt: '2026-09-20T10:00Z',
+        },
+      ]),
     ).rejects.toThrow('Nur Administratoren');
   });
 

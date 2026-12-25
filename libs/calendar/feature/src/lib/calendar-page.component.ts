@@ -37,6 +37,7 @@ import {
   PICKUP_PEOPLE,
   pickupPersonFor,
   SHIFT_LABELS,
+  ShiftDraft,
   ShiftEntry,
   ShiftType,
   startOfMonth,
@@ -138,9 +139,11 @@ export class CalendarPageComponent {
         onCleanup(this.store.watchPickups());
       }
     });
-    const date = inject(ActivatedRoute).snapshot.queryParamMap.get('date');
-    if (isCalendarDate(date))
-      this.month.set(startOfMonth(fromLocalIsoDate(date)));
+    const params = inject(ActivatedRoute).snapshot.queryParamMap;
+    const date = params.get('date');
+    const target = isCalendarDate(date) ? date : params.get('month') + '-01';
+    if (isCalendarDate(target))
+      this.month.set(startOfMonth(fromLocalIsoDate(target)));
     void this.store.load().then(() => {
       if (!isCalendarDate(date) || this.store.error()) return;
       const shift = this.store.byDate().get(date);
@@ -178,6 +181,7 @@ export class CalendarPageComponent {
     }
     const type = this.selectedType();
     if (!type) {
+      this.store.error.set('');
       this.editor.set({ date, initialType: 'early' });
       return;
     }
@@ -185,6 +189,7 @@ export class CalendarPageComponent {
   }
 
   edit(entry: ShiftEntry): void {
+    this.store.error.set('');
     this.editor.set({
       date: entry.date,
       entry,
@@ -203,17 +208,22 @@ export class CalendarPageComponent {
     if (pending) void this.create(pending);
   }
 
-  async saveEditor(value: { type: ShiftType; note?: string }): Promise<void> {
+  async saveEditor(drafts: ShiftDraft[]): Promise<void> {
     const model = this.editor();
-    if (!model || !this.auth.isAdmin()) return;
+    if (!model || !this.auth.isAdmin() || !drafts.length || this.store.saving())
+      return;
     try {
       if (model.entry) {
-        await this.store.update(model.entry.id, { date: model.date, ...value });
+        await this.store.update(model.entry.id, drafts[0]);
       } else {
-        await this.store.create({ date: model.date, ...value });
+        await this.store.createShifts(drafts);
       }
       this.editor.set(null);
-      this.announce('Schicht wurde gespeichert.');
+      this.announce(
+        drafts.length === 1
+          ? 'Schicht wurde gespeichert.'
+          : `${drafts.length} Dienste wurden gespeichert.`,
+      );
     } catch {
       // CalendarStore exposes the user-facing error.
     }
@@ -268,6 +278,7 @@ export class CalendarPageComponent {
   }
 
   newAppointment(): void {
+    this.store.error.set('');
     const viewedMonth = this.month();
     const now = new Date();
     const start =
@@ -284,6 +295,7 @@ export class CalendarPageComponent {
 
   editAppointment(entry: AppointmentEntry): void {
     if (!this.auth.isAdmin()) return;
+    this.store.error.set('');
     this.appointmentEditor.set({
       entry,
       startAt: entry.startAt,
@@ -291,17 +303,27 @@ export class CalendarPageComponent {
     });
   }
 
-  async saveAppointment(draft: AppointmentDraft): Promise<void> {
+  async saveAppointment(drafts: AppointmentDraft[]): Promise<void> {
     const model = this.appointmentEditor();
-    if (!model || !this.auth.isAdmin()) return;
+    if (
+      !model ||
+      !this.auth.isAdmin() ||
+      !drafts.length ||
+      this.store.appointmentSaving()
+    )
+      return;
     try {
       if (model.entry) {
-        await this.store.updateAppointment(model.entry.id, draft);
+        await this.store.updateAppointment(model.entry.id, drafts[0]);
       } else {
-        await this.store.createAppointment(draft);
+        await this.store.createAppointments(drafts);
       }
       this.appointmentEditor.set(null);
-      this.announce('Termin wurde gespeichert.');
+      this.announce(
+        drafts.length === 1
+          ? 'Termin wurde gespeichert.'
+          : `${drafts.length} Termine wurden gespeichert.`,
+      );
     } catch {
       // CalendarStore exposes the user-facing error.
     }

@@ -1,3 +1,4 @@
+@use './batch-editor';
 .backdrop {
   position: fixed;
   inset: 0;
@@ -68,11 +69,6 @@ input {
   grid-template-columns: 1fr 1fr;
   gap: 0.8rem;
   margin-top: 1rem;
-}
-.validation {
-  margin: 0.8rem 0 0;
-  color: #a0322a;
-  font-size: 0.82rem;
 }
 .actions {
   display: flex;

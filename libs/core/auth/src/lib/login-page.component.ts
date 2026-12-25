@@ -59,9 +59,7 @@ export class LoginPageComponent {
       await this.auth.login(identifier, password);
       await this.motion.exit(this.card()?.nativeElement);
       await this.router.navigate(['/calendar'], {
-        queryParams: calendarQuery(
-          this.route.snapshot.queryParamMap.get('date'),
-        ),
+        queryParams: calendarQuery(this.route.snapshot.queryParamMap),
       });
     } catch (error: unknown) {
       this.error.set(

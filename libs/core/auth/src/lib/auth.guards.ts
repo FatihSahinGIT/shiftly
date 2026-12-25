@@ -1,10 +1,13 @@
 import { inject } from '@angular/core';
-import { CanActivateFn, Router } from '@angular/router';
+import { CanActivateFn, ParamMap, Router } from '@angular/router';
 import { isCalendarDate } from '@shiftly/shared-models';
 import { AuthService } from './auth.service';
 
-export function calendarQuery(date: string | null) {
-  return isCalendarDate(date) ? { date } : {};
+export function calendarQuery(params: ParamMap) {
+  const date = params.get('date');
+  if (isCalendarDate(date)) return { date };
+  const month = params.get('month');
+  return month && isCalendarDate(month + '-01') ? { month } : {};
 }
 
 export const authGuard: CanActivateFn = async (route) => {
@@ -14,7 +17,7 @@ export const authGuard: CanActivateFn = async (route) => {
   return auth.isAuthenticated()
     ? true
     : router.createUrlTree(['/login'], {
-        queryParams: calendarQuery(route.queryParamMap.get('date')),
+        queryParams: calendarQuery(route.queryParamMap),
       });
 };
 
@@ -31,7 +34,7 @@ export const guestGuard: CanActivateFn = async (route) => {
   await auth.initialize();
   return auth.isAuthenticated()
     ? router.createUrlTree(['/calendar'], {
-        queryParams: calendarQuery(route.queryParamMap.get('date')),
+        queryParams: calendarQuery(route.queryParamMap),
       })
     : true;
 };

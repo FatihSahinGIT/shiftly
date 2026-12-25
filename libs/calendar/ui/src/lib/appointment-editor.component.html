@@ -20,40 +20,71 @@
     <h2 id="appointment-title">Zusätzlicher Termin</h2>
 
     <form (submit)="submit($event)">
-      <label for="appointment-name">Was steht an?</label>
-      <input
-        id="appointment-name"
-        type="text"
-        maxlength="120"
-        autocomplete="off"
-        placeholder="z. B. Arzttermin"
-        [value]="title()"
-        (input)="updateTitle($event)"
-      />
-
-      <div class="period">
-        <label for="appointment-start"
-          >Beginn
-          <input
-            id="appointment-start"
-            type="datetime-local"
-            [value]="startAt()"
-            (input)="updateStart($event)"
-          />
-        </label>
-        <label for="appointment-end"
-          >Ende
-          <input
-            id="appointment-end"
-            type="datetime-local"
-            [value]="endAt()"
-            (input)="updateEnd($event)"
-          />
-        </label>
-      </div>
-
-      @if (validationError()) {
-        <p class="validation" role="alert">{{ validationError() }}</p>
+      @for (draft of drafts(); track $index; let i = $index) {
+        <div [class.extra-entry]="i > 0">
+          @if (i > 0) {
+            <div class="entry-heading">
+              <strong>Termin {{ i + 1 }}</strong>
+              <button
+                type="button"
+                class="discard"
+                [disabled]="busy()"
+                (click)="removeAppointment(i)"
+                [attr.aria-label]="'Termin ' + (i + 1) + ' entfernen'"
+              >
+                Entfernen
+              </button>
+            </div>
+          }
+          <label
+            >Was steht an?
+            <input
+              #name
+              [id]="i ? 'appointment-name-' + i : 'appointment-name'"
+              type="text"
+              maxlength="120"
+              autocomplete="off"
+              placeholder="z. B. Arzttermin"
+              [value]="draft.title"
+              (input)="update(i, { title: name.value })"
+            />
+          </label>
+          <div class="period">
+            <label
+              >Beginn
+              <input
+                #start
+                [id]="i ? 'appointment-start-' + i : 'appointment-start'"
+                type="datetime-local"
+                [value]="draft.startAt"
+                (input)="update(i, { startAt: start.value })"
+              />
+            </label>
+            <label
+              >Ende
+              <input
+                #end
+                [id]="i ? 'appointment-end-' + i : 'appointment-end'"
+                type="datetime-local"
+                [value]="draft.endAt"
+                (input)="update(i, { endAt: end.value })"
+              />
+            </label>
+          </div>
+        </div>
+      }
+      @if (!editor.entry) {
+        <button
+          type="button"
+          class="add-entry"
+          [disabled]="busy()"
+          (click)="addAppointment()"
+        >
+          ＋ Weiterer Termin
+        </button>
+      }
+      @if (validationError() || error(); as message) {
+        <p class="validation" role="alert">{{ message }}</p>
       }
 
       <div class="actions">
@@ -76,7 +107,13 @@
           Abbrechen
         </button>
         <button type="submit" class="save" [disabled]="busy()">
-          {{ busy() ? 'Speichert…' : 'Speichern' }}
+          {{
+            busy()
+              ? 'Speichert…'
+              : drafts().length > 1
+                ? drafts().length + ' Termine speichern'
+                : 'Speichern'
+          }}
         </button>
       </div>
     </form>

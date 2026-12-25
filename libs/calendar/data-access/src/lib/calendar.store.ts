@@ -122,6 +122,12 @@ export class CalendarStore {
     return this.save(() => this.repository.create(draft, user.id));
   }
 
+  async createShifts(drafts: ShiftDraft[]): Promise<ShiftEntry[]> {
+    const user = this.auth.requireAdmin();
+    if (!drafts.length) return [];
+    return this.save(() => this.repository.createMany(drafts, user.id));
+  }
+
   async update(id: string, draft: ShiftDraft): Promise<ShiftEntry> {
     this.auth.requireAdmin();
     return this.save(() => this.repository.update(id, draft));
@@ -257,10 +263,17 @@ export class CalendarStore {
   }
 
   async createAppointment(draft: AppointmentDraft): Promise<AppointmentEntry> {
+    return (await this.createAppointments([draft]))[0];
+  }
+
+  async createAppointments(
+    drafts: AppointmentDraft[],
+  ): Promise<AppointmentEntry[]> {
     const user = this.auth.requireAdmin();
-    const normalized = normalizeAppointment(draft);
+    if (!drafts.length) return [];
+    const normalized = drafts.map(normalizeAppointment);
     return this.saveAppointment(() =>
-      this.appointmentRepository.create(normalized, user.id),
+      this.appointmentRepository.createMany(normalized, user.id),
     );
   }
 
@@ -296,19 +309,22 @@ export class CalendarStore {
     }
   }
 
-  private async save(
-    operation: () => Promise<ShiftEntry>,
-  ): Promise<ShiftEntry> {
+  private async save<T extends ShiftEntry | ShiftEntry[]>(
+    operation: () => Promise<T>,
+  ): Promise<T> {
     this.saving.set(true);
     this.error.set('');
     try {
       const saved = await operation();
+      const batch = Array.isArray(saved) ? saved : [saved];
+      const ids = new Set(batch.map((entry) => entry.id));
+      const dates = new Set(batch.map((entry) => entry.date));
       this.entriesState.update((entries) =>
         [
           ...entries.filter(
-            (entry) => entry.id !== saved.id && entry.date !== saved.date,
+            (entry) => !ids.has(entry.id) && !dates.has(entry.date),
           ),
-          saved,
+          ...batch,
         ].sort((a, b) => a.date.localeCompare(b.date)),
       );
       return saved;
@@ -324,17 +340,19 @@ export class CalendarStore {
     }
   }
 
-  private async saveAppointment(
-    operation: () => Promise<AppointmentEntry>,
-  ): Promise<AppointmentEntry> {
+  private async saveAppointment<
+    T extends AppointmentEntry | AppointmentEntry[],
+  >(operation: () => Promise<T>): Promise<T> {
     this.appointmentSaving.set(true);
     this.error.set('');
     try {
       const saved = await operation();
+      const batch = Array.isArray(saved) ? saved : [saved];
+      const ids = new Set(batch.map((entry) => entry.id));
       this.appointmentsState.update((appointments) =>
         [
-          ...appointments.filter((appointment) => appointment.id !== saved.id),
-          saved,
+          ...appointments.filter((appointment) => !ids.has(appointment.id)),
+          ...batch,
         ].sort((a, b) => a.startAt.localeCompare(b.startAt)),
       );
       return saved;

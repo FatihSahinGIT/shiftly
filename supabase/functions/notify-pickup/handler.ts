@@ -1,4 +1,12 @@
-import { isPickupEvent, pickupMessage } from './message.ts';
+import {
+  type CalendarEvent,
+  calendarMessage,
+  isCalendarEvent,
+  isPickupEvent,
+  type PickupEvent,
+  pickupMessage,
+} from './message.ts';
+import type { UserRole } from '../../../libs/shared/models/src/lib/pickup.ts';
 import type { Device } from './push.ts';
 import type { PickupRepository } from './repository.ts';
 
@@ -51,6 +59,19 @@ async function authenticate(
     : null;
 }
 
+async function messageFor(
+  event: PickupEvent | CalendarEvent,
+  repository: PickupRepository,
+) {
+  if (event.event_type !== 'pickup.assigned') {
+    const message = calendarMessage(event);
+    return () => message;
+  }
+  if (event.previous_person === event.person) return null;
+  const shift = await repository.currentShift(event);
+  return shift ? (role: UserRole) => pickupMessage(event, shift, role) : null;
+}
+
 export function pickupHandler(
   secret: string,
   repository: PickupRepository,
@@ -68,18 +89,17 @@ export function pickupHandler(
       } catch {
         return new Response(null, { status: 400 });
       }
-      if (!isPickupEvent(event)) return new Response(null, { status: 400 });
-      if (event.previous_person === event.person) {
-        return new Response(null, { status: 204 });
+      if (!isPickupEvent(event) && !isCalendarEvent(event)) {
+        return new Response(null, { status: 400 });
       }
-      const shift = await repository.currentShift(event);
-      if (!shift) return new Response(null, { status: 204 });
+      const makeMessage = await messageFor(event, repository);
+      if (!makeMessage) return new Response(null, { status: 204 });
 
       const recipients = await repository.recipients(event.actor_id);
       if (!recipients.length) return new Response(null, { status: 204 });
       const messages = recipients.map((recipient) => ({
         recipient,
-        payload: pickupMessage(event, shift, recipient.role),
+        payload: makeMessage(recipient.role),
       }));
       let inserted: Set<string> | undefined;
       try {
@@ -93,8 +113,12 @@ export function pickupHandler(
           })),
         );
       } catch {
-        // An unavailable inbox must not interrupt existing push delivery.
         warn({ reason: 'notification_storage_failed' });
+        // Keep pickup delivery best-effort. Calendar summaries require the
+        // unique inbox insert before fan-out to avoid sending a replay twice.
+        if (event.event_type !== 'pickup.assigned') {
+          return new Response(null, { status: 500 });
+        }
       }
       const deliveries = messages.flatMap(({ recipient, payload }) => {
         if (inserted && !inserted.has(recipient.id)) return [];

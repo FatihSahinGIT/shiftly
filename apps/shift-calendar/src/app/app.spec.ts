@@ -37,5 +37,9 @@ describe('Push-Links', () => {
     expect(router.url).toBe('/login?date=2028-02-29');
     await router.navigateByUrl('/calendar?date=2027-02-29');
     expect(router.url).toBe('/login');
+    await router.navigateByUrl('/calendar?month=2027-02&other=value');
+    expect(router.url).toBe('/login?month=2027-02');
+    await router.navigateByUrl('/calendar?month=2027-13');
+    expect(router.url).toBe('/login');
   });
 });

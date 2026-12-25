@@ -102,6 +102,8 @@
 
 <shiftly-shift-editor
   [model]="editor()"
+  [shifts]="store.byDate()"
+  [error]="store.error()"
   [pickupName]="editorPickupName()"
   [busy]="store.saving()"
   [readonly]="!auth.isAdmin()"
@@ -118,6 +120,7 @@
 />
 <shiftly-appointment-editor
   [model]="appointmentEditor()"
+  [error]="store.error()"
   [busy]="store.appointmentSaving()"
   (dismissed)="appointmentEditor.set(null)"
   (save)="saveAppointment($event)"
