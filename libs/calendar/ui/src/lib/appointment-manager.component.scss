@@ -82,6 +82,12 @@
     text-align: left;
     font: inherit;
     cursor: pointer;
+    &:disabled {
+      cursor: default;
+      > span:last-child {
+        color: #647084;
+      }
+    }
     > span:nth-child(2) {
       display: grid;
       gap: 0.15rem;

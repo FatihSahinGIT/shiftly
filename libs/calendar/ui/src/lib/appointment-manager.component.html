@@ -1,13 +1,15 @@
-<section class="appointment-tools" aria-labelledby="appointment-tools-title">
-  <div>
-    <p class="eyebrow">Weitere Termine</p>
-    <h2 id="appointment-tools-title">Andere Termine</h2>
-    <p>Trage einen freien Titel sowie Beginn und Ende ein.</p>
-  </div>
-  <button type="button" (click)="createRequested.emit()">
-    <span aria-hidden="true">＋</span> Termin eintragen
-  </button>
-</section>
+@if (!pastMonth()) {
+  <section class="appointment-tools" aria-labelledby="appointment-tools-title">
+    <div>
+      <p class="eyebrow">Weitere Termine</p>
+      <h2 id="appointment-tools-title">Andere Termine</h2>
+      <p>Trage einen freien Titel sowie Beginn und Ende ein.</p>
+    </div>
+    <button type="button" (click)="createRequested.emit()">
+      <span aria-hidden="true">＋</span> Termin eintragen
+    </button>
+  </section>
+}
 
 @if (appointments().length) {
   <section
@@ -23,13 +25,20 @@
     </div>
     <div class="appointment-list">
       @for (appointment of appointments(); track appointment.id) {
-        <button type="button" (click)="editRequested.emit(appointment)">
+        @let past = berlinDay(appointment.startAt) < today();
+        <button
+          type="button"
+          [disabled]="past"
+          (click)="editRequested.emit(appointment)"
+        >
           <span class="overview-icon" aria-hidden="true">●</span>
           <span
             ><strong>{{ appointment.title }}</strong
             ><small>{{ range(appointment) }}</small></span
           >
-          <span aria-hidden="true">Bearbeiten →</span>
+          <span aria-hidden="true">{{
+            past ? 'Nur Lesen' : 'Bearbeiten →'
+          }}</span>
         </button>
       }
     </div>

@@ -47,6 +47,8 @@
       />
       <shiftly-appointment-manager
         [appointments]="appointmentsForMonth()"
+        [today]="todayKey()"
+        [pastMonth]="pastMonth()"
         (createRequested)="newAppointment()"
         (editRequested)="editAppointment($event)"
       />
@@ -76,6 +78,7 @@
         }
         <shiftly-calendar-grid
           [days]="days()"
+          [today]="todayKey()"
           [shifts]="store.byDate()"
           [pickups]="store.pickupsByDate()"
           [appointments]="store.appointmentsByDate()"
@@ -106,7 +109,8 @@
   [error]="store.error()"
   [pickupName]="editorPickupName()"
   [busy]="store.saving()"
-  [readonly]="!auth.isAdmin()"
+  [today]="todayKey()"
+  [readonly]="!auth.isAdmin() || (editor()?.date ?? todayKey()) < todayKey()"
   (dismissed)="editor.set(null)"
   (save)="saveEditor($event)"
   (remove)="deleteEditor()"

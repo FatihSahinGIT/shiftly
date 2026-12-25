@@ -80,6 +80,7 @@
                 >Datum
                 <input
                   type="date"
+                  [min]="today()"
                   [value]="shift.date"
                   #day
                   (input)="changeShift(i, { date: day.value })"

@@ -30,6 +30,7 @@ export interface ShiftEditorModel {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ShiftEditorComponent {
+  readonly today = input('');
   readonly model = input<ShiftEditorModel | null>(null);
   readonly pickupName = input<string>();
   readonly shifts = input<ReadonlyMap<string, ShiftEntry>>();
@@ -114,6 +115,12 @@ export class ShiftEditorComponent {
     for (const { date } of this.additional()) {
       if (!isCalendarDate(date)) {
         this.validationError.set('Bitte wähle für jeden Dienst ein Datum.');
+        return;
+      }
+      if (date < this.today()) {
+        this.validationError.set(
+          'Vergangene Tage können nicht mehr geändert werden.',
+        );
         return;
       }
       if (dates.has(date) || this.shifts()?.has(date)) {

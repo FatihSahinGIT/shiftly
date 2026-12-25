@@ -1,12 +1,72 @@
 import { MemoryStorageAdapter } from '@shiftly/core-data-access';
 import { PickupAssignment } from '@shiftly/shared-models';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { LocalAppointmentRepository } from './appointment.repository';
 import { CalendarStore } from './calendar.store';
 import { LocalPickupRepository } from './pickup.repository';
 import { LocalShiftRepository } from './shift.repository';
 
 describe('CalendarStore Berechtigungen', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-01T10:00Z'));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('sperrt den Vortag ab Berliner Mitternacht einschließlich offener Entwürfe', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = new CalendarStore(
+      new LocalShiftRepository(storage),
+      new LocalPickupRepository(storage),
+      new LocalAppointmentRepository(storage),
+      {
+        requireAdmin: () => ({ id: 'mama' }),
+        requireFamily: () => ({ id: 'fatih', username: 'fatih' }),
+      },
+    );
+    vi.setSystemTime(new Date('2026-09-01T21:59:59Z'));
+    const date = '2026-09-01';
+    const old = await store.create({ date, type: 'early' });
+    await store.setPickup(date, 'fatih', true);
+    const appointment = await store.createAppointment({
+      title: 'Termin',
+      startAt: '2026-09-01T21:30Z',
+      endAt: '2026-09-01T23:00Z',
+    });
+    vi.setSystemTime(new Date('2026-09-01T22:00Z'));
+    const today = '2026-09-02';
+    await expect(
+      store.update(old.id, { date: today, type: 'late' }),
+    ).rejects.toThrow('Vergangene');
+    await expect(store.delete(old.id)).rejects.toThrow('Vergangene');
+    await expect(store.removePickup(date)).rejects.toThrow('Vergangene');
+    await expect(store.setPickup(date, null, true)).rejects.toThrow(
+      'Vergangene',
+    );
+    await expect(
+      store.createShifts([
+        { date: today, type: 'late' },
+        { date, type: 'early' },
+      ]),
+    ).rejects.toThrow('Vergangene');
+    expect(store.entries()).toHaveLength(1);
+    const current = { ...appointment, startAt: '2026-09-01T22:00Z' };
+    await expect(
+      store.updateAppointment(appointment.id, current),
+    ).rejects.toThrow('Vergangene');
+    await expect(store.deleteAppointment(appointment.id)).rejects.toThrow(
+      'Vergangene',
+    );
+    await expect(
+      store.createAppointments([current, appointment]),
+    ).rejects.toThrow('Vergangene');
+    await store.create({ date: today, type: 'early' });
+    await store.setPickup(today, 'fatih');
+    await store.createAppointment(current);
+    expect(store.appointments()).toHaveLength(2);
+  });
   it('übernimmt vollständige Gruppen und speichert bei einem Konflikt keinen Teil der Gruppe', async () => {
     const storage = new MemoryStorageAdapter();
     const shifts = new LocalShiftRepository(storage);

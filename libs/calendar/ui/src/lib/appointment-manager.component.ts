@@ -4,7 +4,7 @@ import {
   input,
   output,
 } from '@angular/core';
-import { AppointmentEntry } from '@shiftly/shared-models';
+import { AppointmentEntry, berlinDay } from '@shiftly/shared-models';
 
 @Component({
   selector: 'shiftly-appointment-manager',
@@ -13,6 +13,9 @@ import { AppointmentEntry } from '@shiftly/shared-models';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AppointmentManagerComponent {
+  readonly berlinDay = berlinDay;
+  readonly pastMonth = input(false);
+  readonly today = input('');
   readonly appointments = input.required<readonly AppointmentEntry[]>();
   readonly createRequested = output<void>();
   readonly editRequested = output<AppointmentEntry>();

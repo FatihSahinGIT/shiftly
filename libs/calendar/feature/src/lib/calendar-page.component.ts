@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   effect,
+  DestroyRef,
   ElementRef,
   inject,
   signal,
@@ -30,6 +31,9 @@ import {
   addMonths,
   AppointmentDraft,
   AppointmentEntry,
+  berlinDay,
+  nextBerlinMidnight,
+  toLocalIsoDate,
   calendarDays,
   fromLocalIsoDate,
   isCalendarDate,
@@ -75,8 +79,15 @@ export class CalendarPageComponent {
   private readonly page = viewChild<ElementRef<HTMLElement>>('page');
   private readonly grid = viewChild<ElementRef<HTMLElement>>('grid');
 
-  readonly month = signal(startOfMonth(new Date()));
-  readonly days = computed(() => calendarDays(this.month()));
+  readonly todayKey = signal(berlinDay());
+  readonly month = signal(startOfMonth(fromLocalIsoDate(this.todayKey())));
+  readonly pastMonth = computed(
+    () =>
+      toLocalIsoDate(this.month()).slice(0, 7) < this.todayKey().slice(0, 7),
+  );
+  readonly days = computed(() =>
+    calendarDays(this.month(), fromLocalIsoDate(this.todayKey())),
+  );
   readonly monthName = computed(() => monthLabel(this.month()));
   readonly selectedType = signal<ShiftType | null>(null);
   readonly editor = signal<ShiftEditorModel | null>(null);
@@ -89,7 +100,7 @@ export class CalendarPageComponent {
   readonly pickupSelector = computed<PickupSelectorModel | null>(
     () => {
       const date = this.pickupDate();
-      if (!date) return null;
+      if (!date || date < this.todayKey()) return null;
       const shift = this.store.byDate().get(date);
       if (!shift) return null;
       const pickup = this.store.pickupsByDate().get(date);
@@ -134,6 +145,24 @@ export class CalendarPageComponent {
   });
 
   constructor() {
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      clearTimeout(timer);
+      const today = berlinDay();
+      this.todayKey.set(today);
+      const appointment = this.appointmentEditor()?.entry;
+      if (appointment && berlinDay(appointment.startAt) < today)
+        this.appointmentEditor.set(null);
+      const pending = this.pending();
+      if (pending && pending.date < today) this.pending.set(null);
+      timer = setTimeout(refresh, nextBerlinMidnight(today) - Date.now());
+    };
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    inject(DestroyRef).onDestroy(() => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    });
     effect((onCleanup) => {
       if (this.auth.currentUser() && !this.store.loading()) {
         onCleanup(this.store.watchPickups());
@@ -164,8 +193,9 @@ export class CalendarPageComponent {
   }
 
   today(): void {
-    const direction = this.month() < startOfMonth(new Date()) ? 1 : -1;
-    this.month.set(startOfMonth(new Date()));
+    const direction =
+      this.month() < startOfMonth(fromLocalIsoDate(this.todayKey())) ? 1 : -1;
+    this.month.set(startOfMonth(fromLocalIsoDate(this.todayKey())));
     this.motion.month(this.grid()?.nativeElement, direction);
   }
 
@@ -174,6 +204,11 @@ export class CalendarPageComponent {
   }
 
   selectDay(date: string): void {
+    if (date < this.todayKey()) {
+      const shift = this.store.byDate().get(date);
+      if (shift) this.edit(shift);
+      return;
+    }
     if (!this.auth.isAdmin()) {
       if (!this.store.byDate().has(date)) return;
       this.pickupDate.set(date);
@@ -278,6 +313,7 @@ export class CalendarPageComponent {
   }
 
   newAppointment(): void {
+    if (this.pastMonth()) return;
     this.store.error.set('');
     const viewedMonth = this.month();
     const now = new Date();
@@ -294,7 +330,8 @@ export class CalendarPageComponent {
   }
 
   editAppointment(entry: AppointmentEntry): void {
-    if (!this.auth.isAdmin()) return;
+    if (!this.auth.isAdmin() || berlinDay(entry.startAt) < this.todayKey())
+      return;
     this.store.error.set('');
     this.appointmentEditor.set({
       entry,
@@ -353,6 +390,7 @@ export class CalendarPageComponent {
   }
 
   private requestSave(request: PendingShift): void {
+    if (request.date < this.todayKey()) return;
     if (this.store.byDate().has(request.date)) {
       this.pending.set(request);
     } else {

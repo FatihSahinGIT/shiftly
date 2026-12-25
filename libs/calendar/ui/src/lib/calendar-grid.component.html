@@ -5,6 +5,7 @@
 </div>
 <div class="calendar-grid" role="grid" aria-label="Monatskalender">
   @for (day of days(); track day.date) {
+    @let past = day.date < today();
     @let shift = shifts().get(day.date);
     @let pickup = pickups().get(day.date);
     @let dayAppointments = appointments().get(day.date) ?? emptyAppointments;
@@ -16,16 +17,17 @@
       [id]="dropId(day.date)"
       [cdkDropListData]="emptyTypes"
       [cdkDropListConnectedTo]="['shift-palette']"
-      [cdkDropListDisabled]="!admin()"
+      [cdkDropListDisabled]="past || !admin()"
       cdkDropListSortingDisabled
       [class.is-outside]="!day.isCurrentMonth"
       [class.is-today]="day.isToday"
-      [class.has-selection]="admin() && selectedType() && !shift"
+      [class.has-selection]="!past && admin() && selectedType() && !shift"
       (cdkDropListDropped)="drop($event, day.date, cell)"
     >
       <button
         type="button"
-        [disabled]="family() && !shift"
+        [disabled]="(past || family()) && !shift"
+        [attr.title]="past ? 'Nur Lesen' : null"
         [attr.aria-label]="
           ariaLabel(day, shift, shift ? pickup : undefined, dayAppointments)
         "
@@ -47,7 +49,7 @@
           </span>
         } @else if (day.isCurrentMonth) {
           <span class="empty-hint">{{
-            admin() && selectedType() ? 'Hier eintragen' : ''
+            !past && admin() && selectedType() ? 'Hier eintragen' : ''
           }}</span>
         }
         @if (dayAppointments.length) {
@@ -88,7 +90,7 @@
             <span class="cat-sitting-icon" aria-hidden="true">🐈</span>
             <strong>Katzensitting</strong>
           </span>
-        } @else if (family() && shift && day.isCurrentMonth) {
+        } @else if (!past && family() && shift && day.isCurrentMonth) {
           <span class="pickup-hint">Planung wählen</span>
         }
       </button>

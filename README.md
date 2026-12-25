@@ -87,6 +87,12 @@ Lokale Kalendertage werden ohne UTC-Konvertierung als `YYYY-MM-DD` konstruiert. 
 
 Der öffentliche `anon`-Key ist für Browser-Clients vorgesehen; die Sicherheit entsteht durch RLS. Niemals den `service_role`-Key in `config.js`, Quellcode oder Build-Artefakte schreiben. Alle angemeldeten Familienmitglieder können den Kalender lesen. Schreibrechte für Schichten und Termine hat nur `admin`, für die Tagesplanung nur `viewer`. Beide Rollen verwalten ihre eigenen Push-Geräte. Profile können aus dem Client nicht verändert werden, sodass kein Viewer seine Rolle hochstufen kann.
 
+## Vergangene Kalendertage
+
+Ab Mitternacht in `Europe/Berlin` sind vergangene Tage für alle Konten schreibgeschützt. Dienste, Abholungen und Katzensitting bleiben einsehbar. Bei Terminen zählt der Beginn, auch wenn sie über Mitternacht hinaus dauern. Der heutige Tag bleibt vollständig bearbeitbar. Eine Gruppe mit einem vergangenen Datum wird als Ganzes abgelehnt.
+
+Die [Migration für den Schreibschutz](supabase/migrations/20261225130000_lock_past_calendar_days.sql) vor dem Frontend veröffentlichen. Die Trigger prüfen neue und bisherige Daten. Bestehende Einträge bleiben unverändert.
+
 ## Notification Center
 
 Die Glocke zeigt die Anzahl ungelesener Nachrichten. Beim ersten Öffnen lädt Shiftly die 25 neuesten Einträge mit dem lokalen Zeitpunkt der Änderung. **Ältere anzeigen** lädt die nächste Seite. Nur angezeigte Nachrichten werden als gelesen gespeichert. Solange der Verlauf offen ist, bleiben sie hellblau. Beim nächsten Öffnen sind sie weiß. Neue Einträge und Lesebestätigungen kommen über Supabase Realtime ohne Polling.
@@ -259,6 +265,7 @@ Für den Integrationstest einen **frischen lokalen** Supabase-Stack aus dem Repo
 npx supabase@3 start
 psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -v ON_ERROR_STOP=1 -f supabase/tests/push.sql
 psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -v ON_ERROR_STOP=1 -f supabase/tests/calendar_notifications.sql
+psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -v ON_ERROR_STOP=1 -f supabase/tests/past_calendar_days.sql
 npx supabase@3 functions serve --env-file "$HOME/.config/shiftly/push.env"
 ```
 

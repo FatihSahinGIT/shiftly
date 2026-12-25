@@ -27,11 +27,19 @@ export function addMonths(date: Date, amount: number): Date {
 export function calendarDays(month: Date, today = new Date()): CalendarDay[] {
   const first = startOfMonth(month);
   const mondayOffset = (first.getDay() + 6) % 7;
-  const gridStart = new Date(first.getFullYear(), first.getMonth(), 1 - mondayOffset);
+  const gridStart = new Date(
+    first.getFullYear(),
+    first.getMonth(),
+    1 - mondayOffset,
+  );
   const todayKey = toLocalIsoDate(today);
 
   return Array.from({ length: 42 }, (_, index) => {
-    const date = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + index);
+    const date = new Date(
+      gridStart.getFullYear(),
+      gridStart.getMonth(),
+      gridStart.getDate() + index,
+    );
     const key = toLocalIsoDate(date);
     return {
       date: key,
@@ -43,7 +51,10 @@ export function calendarDays(month: Date, today = new Date()): CalendarDay[] {
 }
 
 export function monthLabel(month: Date): string {
-  const value = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(month);
+  const value = new Intl.DateTimeFormat('de-DE', {
+    month: 'long',
+    year: 'numeric',
+  }).format(month);
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
@@ -54,4 +65,21 @@ export function longDateLabel(date: string): string {
     month: 'long',
     year: 'numeric',
   }).format(fromLocalIsoDate(date));
+}
+
+const berlinFormatter = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Europe/Berlin',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+export function berlinDay(value: Date | string = new Date()): string {
+  return berlinFormatter.format(new Date(value));
+}
+
+// Berlin midnight falls at 22:00 or 23:00 UTC, including on clock-change days.
+export function nextBerlinMidnight(today: string): number {
+  const summer = Date.parse(today + 'T22:00:00Z');
+  return berlinDay(new Date(summer)) === today ? summer + 3600000 : summer;
 }

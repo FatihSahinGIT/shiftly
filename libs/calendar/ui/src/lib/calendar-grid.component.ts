@@ -24,6 +24,7 @@ import {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CalendarGridComponent {
+  readonly today = input('');
   readonly days = input.required<readonly CalendarDay[]>();
   readonly shifts = input.required<ReadonlyMap<string, ShiftEntry>>();
   readonly pickups = input.required<ReadonlyMap<string, PickupAssignment>>();
@@ -51,12 +52,20 @@ export class CalendarGridComponent {
     element: HTMLElement,
   ): void {
     const type = event.item.data as ShiftType;
-    if (this.admin() && ['early', 'late', 'night'].includes(type)) {
+    if (
+      date >= this.today() &&
+      this.admin() &&
+      ['early', 'late', 'night'].includes(type)
+    ) {
       this.shiftDropped.emit({ date, type, element });
     }
   }
 
   activate(date: string, shift: ShiftEntry | undefined): void {
+    if (date < this.today()) {
+      if (shift) this.editShift.emit(shift);
+      return;
+    }
     if (this.family() && shift) {
       this.daySelected.emit(date);
     } else if (this.family()) {

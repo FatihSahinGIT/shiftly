@@ -1,6 +1,7 @@
 import { computed, Inject, Injectable, signal } from '@angular/core';
 import { AuthService } from '@shiftly/core-auth';
 import {
+  berlinDay,
   AppointmentDraft,
   AppointmentEntry,
   PickupAssignment,
@@ -117,19 +118,39 @@ export class CalendarStore {
     };
   }
 
+  private requireEditable(...days: (string | undefined)[]): void {
+    const today = berlinDay();
+    if (days.some((day) => !day || day < today)) {
+      const message = 'Vergangene Tage können nicht mehr geändert werden.';
+      this.error.set(message);
+      throw new Error(message);
+    }
+  }
+
+  private appointmentDay(id: string): string | undefined {
+    const entry = this.appointments().find((item) => item.id === id);
+    return entry && berlinDay(entry.startAt);
+  }
+
   async create(draft: ShiftDraft): Promise<ShiftEntry> {
     const user = this.auth.requireAdmin();
+    this.requireEditable(draft.date);
     return this.save(() => this.repository.create(draft, user.id));
   }
 
   async createShifts(drafts: ShiftDraft[]): Promise<ShiftEntry[]> {
     const user = this.auth.requireAdmin();
     if (!drafts.length) return [];
+    this.requireEditable(...drafts.map((row) => row.date));
     return this.save(() => this.repository.createMany(drafts, user.id));
   }
 
   async update(id: string, draft: ShiftDraft): Promise<ShiftEntry> {
     this.auth.requireAdmin();
+    this.requireEditable(
+      this.entries().find((row) => row.id === id)?.date,
+      draft.date,
+    );
     return this.save(() => this.repository.update(id, draft));
   }
 
@@ -139,6 +160,7 @@ export class CalendarStore {
     this.error.set('');
     try {
       const deleted = this.entriesState().find((entry) => entry.id === id);
+      this.requireEditable(deleted?.date);
       await this.repository.delete(id);
       this.entriesState.update((entries) =>
         entries.filter((entry) => entry.id !== id),
@@ -168,6 +190,7 @@ export class CalendarStore {
     catSitting = false,
   ): Promise<PickupAssignment> {
     const user = this.auth.requireFamily();
+    this.requireEditable(date);
     const shift = this.byDate().get(date);
     if (!shift) {
       const message =
@@ -215,6 +238,7 @@ export class CalendarStore {
 
   async removePickup(date: string): Promise<void> {
     const user = this.auth.requireFamily();
+    this.requireEditable(date);
     this.checkPickupChange(date, null, user.username);
     this.pickupSaving.set(true);
     this.error.set('');
@@ -272,6 +296,7 @@ export class CalendarStore {
     const user = this.auth.requireAdmin();
     if (!drafts.length) return [];
     const normalized = drafts.map(normalizeAppointment);
+    this.requireEditable(...normalized.map((row) => berlinDay(row.startAt)));
     return this.saveAppointment(() =>
       this.appointmentRepository.createMany(normalized, user.id),
     );
@@ -283,6 +308,10 @@ export class CalendarStore {
   ): Promise<AppointmentEntry> {
     this.auth.requireAdmin();
     const normalized = normalizeAppointment(draft);
+    this.requireEditable(
+      this.appointmentDay(id),
+      berlinDay(normalized.startAt),
+    );
     return this.saveAppointment(() =>
       this.appointmentRepository.update(id, normalized),
     );
@@ -293,6 +322,7 @@ export class CalendarStore {
     this.appointmentSaving.set(true);
     this.error.set('');
     try {
+      this.requireEditable(this.appointmentDay(id));
       await this.appointmentRepository.delete(id);
       this.appointmentsState.update((appointments) =>
         appointments.filter((appointment) => appointment.id !== id),
