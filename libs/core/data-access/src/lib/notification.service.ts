@@ -7,7 +7,9 @@ import { RUNTIME_CONFIG, vapidPublicKey } from './runtime-config';
 import { STORAGE } from './storage.port';
 
 const DEVICE = 'shiftly.push.device.v1';
+const preferenceKey = (userId: string) => 'shiftly.push.enabled.v1.' + userId;
 interface DeviceLink {
+  paused?: boolean;
   userId: string;
   id: string;
   pendingRemoval?: boolean;
@@ -85,17 +87,18 @@ export class NotificationService {
     return this.run(async () => {
       if (this.userId !== userId) this.enabled.set(false);
       this.userId = userId;
-      const link = this.device();
+      let link = this.device();
       if (!this.supported || !userId) return;
       this.permission.set(Notification.permission);
       if (link && link.userId !== userId) {
         const previous = await this.subscription();
         if (previous) await this.unsubscribe(previous);
         this.storage.remove(DEVICE);
-        return;
+        link = null;
       }
       if (Notification.permission !== 'granted' || link?.pendingRemoval) {
         this.enabled.set(false);
+        this.storage.remove(preferenceKey(userId));
         if (link) await this.detach();
         return;
       }
@@ -109,12 +112,16 @@ export class NotificationService {
       if (!sub) {
         this.enabled.set(false);
         // Only a previously opted-in device may renew without a user gesture.
-        if (!link || !this.key || !this.push) return;
+        if (
+          (!link && !this.storage.get(preferenceKey(userId))) ||
+          !this.key ||
+          !this.push
+        )
+          return;
         sub = await this.push.requestSubscription({
           serverPublicKey: this.key,
         });
-      }
-      if (!link) {
+      } else if (!link) {
         const id = await repository.find(userId, sub.endpoint);
         if (!id) {
           this.enabled.set(false);
@@ -186,14 +193,38 @@ export class NotificationService {
   }
 
   disableNotifications(): Promise<void> {
-    return this.run(() => this.detach());
+    return this.run(async () => {
+      await this.detach();
+      if (this.userId) this.storage.remove(preferenceKey(this.userId));
+    });
   }
 
   async beforeLogout(): Promise<void> {
     if (this.demo) return;
     let detached = false;
     await this.run(async () => {
-      await this.detach();
+      const link = this.device();
+      if (
+        link &&
+        link.userId === this.userId &&
+        !link.pendingRemoval &&
+        this.repository
+      ) {
+        // Pause delivery while signed out. Keep the browser subscription so
+        // Safari does not need another user gesture on the next login.
+        this.storage.set(preferenceKey(link.userId), '1');
+        try {
+          await this.repository.remove(link.userId, link.id);
+          this.storage.set(DEVICE, JSON.stringify({ ...link, paused: true }));
+        } catch {
+          // Offline logout must still stop delivery to this browser.
+          const sub = await this.subscription();
+          if (sub) await this.unsubscribe(sub);
+        }
+        this.enabled.set(false);
+      } else {
+        await this.detach();
+      }
       this.userId = null;
       detached = true;
     });
@@ -257,8 +288,10 @@ export class NotificationService {
       return;
     const id = await this.repository.save(userId, subscription);
     this.syncedSubscription = snapshot;
+    this.storage.set(preferenceKey(userId), '1');
     this.storage.set(DEVICE, JSON.stringify({ userId, id }));
-    if (old && old.userId === userId && id !== old.id) await this.remove(old);
+    if (old && !old.paused && old.userId === userId && id !== old.id)
+      await this.remove(old);
   }
 
   private async remove(link: DeviceLink) {

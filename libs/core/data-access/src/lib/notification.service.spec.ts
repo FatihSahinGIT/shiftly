@@ -155,7 +155,7 @@ describe('NotificationService', () => {
     expect(repository.save).toHaveBeenLastCalledWith('family', second.toJSON());
     expect(repository.remove).toHaveBeenCalledWith('family', 'one');
     await service.beforeLogout();
-    expect(second.unsubscribe).toHaveBeenCalledOnce();
+    expect(second.unsubscribe).not.toHaveBeenCalled();
     expect(repository.remove).toHaveBeenLastCalledWith('family', 'two');
     expect(service.enabled()).toBe(false);
   });
@@ -215,7 +215,7 @@ describe('NotificationService', () => {
     const { service, repository, first } = setup();
     await service.initialize('family');
     await Promise.all([service.enableNotifications(), service.beforeLogout()]);
-    expect(first.unsubscribe).toHaveBeenCalledOnce();
+    expect(first.unsubscribe).not.toHaveBeenCalled();
     expect(repository.remove).toHaveBeenCalledWith('family', 'one');
     expect(service.enabled()).toBe(false);
   });
@@ -232,6 +232,55 @@ describe('NotificationService', () => {
 });
 
 describe('Push beim Wiederöffnen', () => {
+  it('pausiert die Zustellung und verbindet nach einem Neustart ohne neue Freigabe', async () => {
+    const { service, repository, first, push, browser } = setup();
+    await service.initialize('family');
+    await service.enableNotifications();
+    await service.beforeLogout();
+    expect(repository.remove).toHaveBeenCalledWith('family', 'one');
+    expect(first.unsubscribe).not.toHaveBeenCalled();
+    const restarted = TestBed.runInInjectionContext(
+      () => new NotificationService(),
+    );
+    await restarted.initialize(null);
+    await restarted.initialize('family');
+    expect(restarted.status()).toBe('Aktiviert');
+    expect(repository.save).toHaveBeenCalledTimes(2);
+    expect(push.requestSubscription).toHaveBeenCalledOnce();
+    expect(browser.requestPermission).not.toHaveBeenCalled();
+    await restarted.disableNotifications();
+    await restarted.beforeLogout();
+    await restarted.initialize('family');
+    expect(restarted.enabled()).toBe(false);
+    expect(push.requestSubscription).toHaveBeenCalledOnce();
+  });
+
+  it('merkt die Entscheidung pro Konto auch nach einem Wechsel', async () => {
+    const { service, first, repository } = setup();
+    await service.initialize('family');
+    await service.enableNotifications();
+    await service.beforeLogout();
+    await service.initialize('mama');
+    expect(service.enabled()).toBe(false);
+    expect(first.unsubscribe).toHaveBeenCalledOnce();
+    expect(repository.save).toHaveBeenCalledTimes(1);
+    await service.beforeLogout();
+    await service.initialize('family');
+    expect(service.enabled()).toBe(true);
+    expect(repository.save).toHaveBeenLastCalledWith('family', first.toJSON());
+  });
+
+  it('erneuert nach einer lokalen Offline-Abmeldung', async () => {
+    const { service, first, repository } = setup();
+    await service.initialize('family');
+    await service.enableNotifications();
+    repository.remove.mockRejectedValueOnce(new Error());
+    await service.beforeLogout();
+    expect(first.unsubscribe).toHaveBeenCalledOnce();
+    await service.initialize('family');
+    expect(service.enabled()).toBe(true);
+  });
+
   it('behält eine gültige Bindung über eine fehlende Sitzung hinweg', async () => {
     const { service, first, push } = setup();
     await service.initialize('family');

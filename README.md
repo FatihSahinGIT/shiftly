@@ -234,7 +234,7 @@ Beim Start und bei Rückkehr in die PWA prüft Shiftly das Browser-Abo der aktiv
 
 **Wechsel von einem gemeinsamen Konto zu Einzelkonten** – Für jede Person ein eigenes Auth-Konto mit zugehörigem `viewer`-Profil anlegen. Auf jedem bisherigen Gerät aus dem gemeinsamen Konto abmelden, mit dem persönlichen Konto anmelden und Push aktivieren. Noch registrierte Geräte des gemeinsamen Kontos erhalten weiterhin Nachrichten für dieses Konto. Historische Abholungen dürfen auf das bisherige Profil verweisen.
 
-Deaktivieren und Abmelden betreffen das aktuelle Browserprofil. Das Abmelden verwendet den lokalen Supabase-Sitzungsbereich, damit andere Geräte mit denselben Zugangsdaten angemeldet bleiben. Ein Kontowechsel erfordert eine neue Freigabe. Bei einem Netzwerkfehler versucht Shiftly die lokale Abmeldung und bereinigt veraltete Einträge beim nächsten Abgleich oder nach einer Antwort mit HTTP 404 oder 410.
+Deaktivieren und Abmelden betreffen das aktuelle Browserprofil. Das Abmelden verwendet den lokalen Supabase-Sitzungsbereich, damit andere Geräte mit denselben Zugangsdaten angemeldet bleiben. Beim Abmelden wird die Zustellung pausiert. Die PWA merkt sich die Entscheidung je Konto und Browserprofil und verbindet das Gerät beim nächsten Login automatisch, sofern die Browserberechtigung noch gilt. Nur das bewusste Ausschalten vergisst die Aktivierung für dieses Konto. Ein anderes Konto übernimmt die Freigabe nicht. Bei einem Netzwerkfehler versucht Shiftly die lokale Abmeldung und bereinigt veraltete Einträge beim nächsten Abgleich oder nach einer Antwort mit HTTP 404 oder 410.
 
 ## Prüfungen
 
