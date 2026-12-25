@@ -87,6 +87,20 @@ Lokale Kalendertage werden ohne UTC-Konvertierung als `YYYY-MM-DD` konstruiert. 
 
 Der öffentliche `anon`-Key ist für Browser-Clients vorgesehen; die Sicherheit entsteht durch RLS. Niemals den `service_role`-Key in `config.js`, Quellcode oder Build-Artefakte schreiben. Alle angemeldeten Familienmitglieder können den Kalender lesen. Schreibrechte für Schichten und Termine hat nur `admin`, für die Tagesplanung nur `viewer`. Beide Rollen verwalten ihre eigenen Push-Geräte. Profile können aus dem Client nicht verändert werden, sodass kein Viewer seine Rolle hochstufen kann.
 
+## Notification Center
+
+Die Glocke zeigt die Anzahl ungelesener Nachrichten. Beim ersten Öffnen lädt Shiftly die 25 neuesten Einträge mit dem lokalen Zeitpunkt der Änderung. **Ältere anzeigen** lädt die nächste Seite. Nur angezeigte Nachrichten werden als gelesen gespeichert. Solange der Verlauf offen ist, bleiben sie hellblau. Beim nächsten Öffnen sind sie weiß. Neue Einträge und Lesebestätigungen kommen über Supabase Realtime ohne Polling.
+
+`notify-pickup` verwendet pro Empfänger denselben Titel und Text für den Verlauf und alle Push-Geräte. Auch Profile ohne Push erhalten einen Eintrag. Das auslösende Konto bleibt ausgenommen. Der Verlauf beginnt mit der Veröffentlichung und enthält keine früheren Push-Nachrichten. Im lokalen Demo-Modus bleibt er leer.
+
+**Update einer bestehenden Installation** – Im verknüpften Projekt zuerst die Vorschau prüfen. Nach Freigabe die Migration anwenden, direkt danach die bestehende Funktion aktualisieren und anschließend das Frontend über Netlify veröffentlichen. Die bisherigen Vault-Werte und Secrets bleiben gültig.
+
+```bash
+npx supabase@3 db push --remote --dry-run --skip-vault
+npx supabase@3 db push --remote --skip-vault
+npx supabase@3 functions deploy notify-pickup --use-api
+```
+
 ## Push für Abholungen
 
 Nach einer neuen Abholung oder einem Personenwechsel erhalten Mama und die anderen Familienkonten eine Nachricht auf allen für Push aktivierten Geräten. **Alle Geräte des Kontos, das die Änderung gespeichert hat, bleiben stumm.** Trägt Hatice sich selbst ein, bekommen Mama und Fatih die Nachricht. Das Antippen öffnet den passenden Monat und den Tagesdialog, bei Bedarf nach der Anmeldung. Die App darf beim Empfang geschlossen sein.
@@ -159,6 +173,7 @@ Die Befehle im Repository-Stamm ausführen, damit die gemeinsamen Domainmodelle 
 - [20261224091000_add_pickup_notification_trigger.sql](supabase/migrations/20261224091000_add_pickup_notification_trigger.sql) aktiviert `pg_net` und Supabase Vault und installiert den Trigger. Keinen zweiten Dashboard-Webhook anlegen.
 - [20261224110000_include_pickup_actor.sql](supabase/migrations/20261224110000_include_pickup_actor.sql) ergänzt die ID des speichernden Kontos im Webhook. Diese Migration vor dem Update der Funktion anwenden. Die neue Funktion weist Anfragen ohne gültige Konto-ID ab.
 - [20261224113000_live_personal_pickups.sql](supabase/migrations/20261224113000_live_personal_pickups.sql) aktiviert Realtime für `pickup_assignments` und prüft beim Eintragen und Entfernen die Profilnamen `fatih` und `hatice`. Bestehende Einträge bleiben unverändert.
+- [20261225090000_notification_center.sql](supabase/migrations/20261225090000_notification_center.sql) ergänzt Ereignis-ID und Änderungszeit im signierten Webhook. In `notifications` ist pro Ereignis und Empfänger nur ein Eintrag möglich. [RLS](https://supabase.com/docs/guides/database/postgres/row-level-security) begrenzt den Zugriff auf das eigene Konto. [Spaltenrechte](https://supabase.com/docs/guides/database/postgres/column-level-security) erlauben dem Client nur das Markieren als gelesen. Bei einem Speicherfehler läuft der Push-Versand weiter und die Funktion protokolliert `notification_storage_failed`.
 
 In [supabase/config.toml](supabase/config.toml) ist die Gateway-JWT-Prüfung nur für `notify-pickup` ausgeschaltet. Die Funktion authentifiziert stattdessen jede Anfrage über HMAC-SHA-256 über `<Unixzeit in Sekunden>.<unveränderter JSON-Body>`. Sie akzeptiert höchstens fünf Minuten Zeitabweichung. Der geheime Schlüssel bleibt aus der HTTP-Warteschlange heraus. Ein Benutzer-JWT allein berechtigt nicht zum Versand.
 
@@ -210,8 +225,7 @@ Deaktivieren und Abmelden betreffen das aktuelle Browserprofil. Das Abmelden ver
 ### Automatisierte Tests
 
 ```bash
-npx nx run-many -t lint typecheck build
-npm test
+npx nx run-many -t lint typecheck build test
 (
   cd supabase/functions/notify-pickup
   deno fmt --check
@@ -241,6 +255,7 @@ Bei einer abweichenden lokalen Datenbankadresse die von `npx supabase@3 status` 
 4. Prüfen, dass Fatih und Hatice jeweils nur ihren eigenen Namen auswählen können. Den Tag auf einem anderen Gerät geöffnet lassen. Eine Änderung muss auch ohne Push-Berechtigung im Kalender und im Dialog erscheinen. Beim Antippen einer Push-Nachricht muss sich der passende Kalendertag öffnen.
 5. Dieselbe Person erneut speichern, nur Katzensitting ändern und anschließend die Abholung entfernen. Es darf keine weitere Abholnachricht erscheinen.
 6. Auf einem Gerät deaktivieren oder abmelden. Eine Abholung durch ein anderes Konto muss die übrigen aktivierten Geräte weiter erreichen.
+7. Auf einem Gerät ohne Push die Glocke prüfen. Beim Öffnen müssen die sichtbaren ungelesenen Nachrichten hellblau bleiben und der Zähler sinken. Auf einem zweiten Gerät desselben Kontos den Lesestatus prüfen. Nach dem erneuten Öffnen müssen die gelesenen Nachrichten weiß sein.
 
 ### Grenzen und Fehlersuche
 

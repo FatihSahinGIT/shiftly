@@ -6,17 +6,31 @@ import type {
 import type { PickupEvent } from './message.ts';
 import type { Device } from './push.ts';
 
-export interface Recipient {
+export interface Subscription {
   id: string;
   updated_at: string;
   subscription: Device;
-  profiles: { role: UserRole };
+}
+
+export interface Recipient {
+  id: string;
+  role: UserRole;
+  push_subscriptions: Subscription[];
+}
+
+export interface NotificationRow {
+  recipient_id: string;
+  event_id: string;
+  created_at: string;
+  title: string;
+  message: string;
 }
 
 export interface PickupRepository {
   currentShift(event: PickupEvent): Promise<ShiftType | null>;
   recipients(excludedUserId: string): Promise<Recipient[]>;
-  remove(recipient: Recipient): Promise<void>;
+  saveNotifications(rows: NotificationRow[]): Promise<Set<string>>;
+  remove(device: Subscription): Promise<void>;
 }
 
 export function pickupRepository(client: SupabaseClient): PickupRepository {
@@ -36,9 +50,10 @@ export function pickupRepository(client: SupabaseClient): PickupRepository {
       const result: Recipient[] = [];
       let cursor: string | undefined;
       do {
-        let query = client.from('push_subscriptions')
-          .select('id, updated_at, subscription, profiles!inner(role)')
-          .neq('user_id', excludedUserId)
+        // A left join includes profiles with no registered devices.
+        let query = client.from('profiles')
+          .select('id, role, push_subscriptions(id, updated_at, subscription)')
+          .neq('id', excludedUserId)
           .order('id').limit(100);
         if (cursor) query = query.gt('id', cursor);
         const { data, error } = await query.returns<Recipient[]>();
@@ -47,6 +62,16 @@ export function pickupRepository(client: SupabaseClient): PickupRepository {
         cursor = data.length === 100 ? data.at(-1)?.id : undefined;
       } while (cursor);
       return result;
+    },
+    async saveNotifications(rows) {
+      const { data, error } = await client.from('notifications')
+        .upsert(rows, {
+          onConflict: 'recipient_id,event_id',
+          ignoreDuplicates: true,
+        })
+        .select('recipient_id');
+      if (error) throw error;
+      return new Set(data.map((row) => row.recipient_id));
     },
     async remove({ id, updated_at }) {
       // Never delete a replacement registered while the push was in flight.

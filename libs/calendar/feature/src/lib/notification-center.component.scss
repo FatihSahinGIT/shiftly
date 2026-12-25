@@ -1,0 +1,115 @@
+:host {
+  display: flex;
+}
+button {
+  background: transparent;
+  border: 0;
+  color: var(--blue-strong);
+  font-weight: 650;
+  cursor: pointer;
+  &:focus-visible {
+    outline: 3px solid var(--blue);
+    outline-offset: 2px;
+  }
+}
+.bell,
+.close {
+  display: grid;
+  place-items: center;
+  width: 2.65rem;
+  height: 2.65rem;
+  color: var(--blue-deep);
+  border-radius: 50%;
+  &:hover,
+  &[aria-expanded='true'] {
+    background: var(--blue-soft);
+  }
+}
+.bell {
+  position: relative;
+}
+.badge {
+  position: absolute;
+  top: -0.1rem;
+  right: -0.1rem;
+  min-width: 1.25rem;
+  padding: 0 0.25rem;
+  border: 2px solid white;
+  border-radius: 1rem;
+  background: var(--blue);
+  color: white;
+  font-size: 0.6875rem;
+  font-weight: 750;
+  line-height: 1rem;
+}
+.inbox {
+  display: flex;
+  flex-direction: column;
+  width: min(24rem, calc(100vw - 24px));
+  max-height: min(32rem, calc(100dvh - 6rem));
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 1.1rem;
+  box-shadow: 0 1rem 3rem rgba(8, 43, 114, 0.16);
+  overflow: hidden;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.6rem 0.5rem 1.1rem;
+  border-bottom: 1px solid var(--line);
+}
+h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.close {
+  font-size: 1.5rem;
+  font-weight: 400;
+}
+.history {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+li {
+  padding: 0.95rem 1.15rem;
+  background: white;
+  & + li {
+    border-top: 1px solid var(--line);
+  }
+  &.unread {
+    background: var(--blue-soft);
+  }
+}
+p {
+  margin: 0.2rem 0;
+}
+time {
+  display: block;
+  margin-top: 0.4rem;
+  color: #526074;
+  font-size: 0.78rem;
+}
+.empty,
+.error {
+  padding: 1.5rem 1rem;
+  text-align: center;
+  color: var(--muted);
+}
+.error {
+  color: var(--danger);
+}
+.more {
+  width: 100%;
+  padding: 0.9rem;
+  border-top: 1px solid var(--line);
+}

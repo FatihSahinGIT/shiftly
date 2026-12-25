@@ -178,7 +178,9 @@ begin
   select array_agg(convert_from(body,'UTF8')::jsonb order by id) into events
     from net.http_request_queue where url = 'https://push-test.supabase.co/functions/v1/notify-pickup';
   assert cardinality(events) = 3, 'wrong event count';
-  assert events[1] = '{"event_type":"pickup.assigned","operation":"INSERT","date":"2099-12-20","person":"fatih","actor_id":"00000000-0000-4000-8000-000000000002","previous_person":null}'::jsonb;
+  assert events[1] - 'event_id' - 'occurred_at' = '{"event_type":"pickup.assigned","operation":"INSERT","date":"2099-12-20","person":"fatih","actor_id":"00000000-0000-4000-8000-000000000002","previous_person":null}'::jsonb;
+  assert (events[1]->>'event_id')::uuid <> (events[2]->>'event_id')::uuid;
+  assert (events[1]->>'occurred_at')::timestamptz is not null;
   assert events[2]->>'previous_person' = 'fatih' and events[2]->>'person' = 'hatice';
   assert events[2]->>'actor_id' = '00000000-0000-4000-8000-000000000003';
   assert events[3]->>'operation' = 'UPDATE' and events[3]->>'previous_person' is null;
@@ -186,6 +188,61 @@ begin
   assert events[3]->>'person' = 'fatih';
 end;
 $$;
+
+-- One immutable notification per profile and event, regardless of device count.
+set local role service_role;
+insert into public.notifications(recipient_id, event_id, title, message)
+  select id, '00000000-0000-4000-8000-000000000004', 'Abholung', username
+  from public.profiles where username in ('fatih', 'hatice');
+insert into public.notifications(recipient_id, event_id, title, message)
+  values ('00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000004','Test','Duplicate')
+  on conflict (recipient_id,event_id) do nothing returning recipient_id;
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
+do $$
+begin
+  assert (select count(*) from public.notifications) = 1;
+  assert (select message = 'fatih' and not is_read from public.notifications);
+  update public.notifications set is_read = true where recipient_id <> auth.uid();
+  assert not found;
+  begin
+    update public.notifications set message = 'changed', is_read = true;
+    raise exception 'notification content changed';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.notifications set recipient_id = '00000000-0000-4000-8000-000000000003', is_read = true;
+    raise exception 'notification recipient changed';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.notifications(recipient_id, event_id, title, message) values (auth.uid(),gen_random_uuid(),'Test','Fake');
+    raise exception 'user created notification';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    delete from public.notifications;
+    raise exception 'user deleted notification';
+  exception when insufficient_privilege then null;
+  end;
+  update public.notifications set is_read = true where recipient_id = auth.uid() and not is_read;
+  assert found;
+  update public.notifications set is_read = false;
+  assert not found;
+  assert (select is_read from public.notifications);
+end;
+$$;
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000003';
+do $$
+begin
+  assert (select message = 'hatice' and not is_read from public.notifications);
+  assert exists (select 1 from pg_catalog.pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'notifications');
+end;
+$$;
+reset role;
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
 
 -- Force an enqueue error inside the trigger. Assignment must still be stored.
 create function pg_temp.fail_queue() returns trigger language plpgsql as $$

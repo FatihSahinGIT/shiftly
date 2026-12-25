@@ -76,21 +76,41 @@ export function pickupHandler(
       if (!shift) return new Response(null, { status: 204 });
 
       const recipients = await repository.recipients(event.actor_id);
-      for (let i = 0; i < recipients.length; i += 8) {
+      if (!recipients.length) return new Response(null, { status: 204 });
+      const messages = recipients.map((recipient) => ({
+        recipient,
+        payload: pickupMessage(event, shift, recipient.role),
+      }));
+      let inserted: Set<string> | undefined;
+      try {
+        inserted = await repository.saveNotifications(
+          messages.map(({ recipient, payload }) => ({
+            recipient_id: recipient.id,
+            event_id: event.event_id,
+            created_at: event.occurred_at,
+            title: payload.notification.title,
+            message: payload.notification.body,
+          })),
+        );
+      } catch {
+        // An unavailable inbox must not interrupt existing push delivery.
+        warn({ reason: 'notification_storage_failed' });
+      }
+      const deliveries = messages.flatMap(({ recipient, payload }) => {
+        if (inserted && !inserted.has(recipient.id)) return [];
+        const message = JSON.stringify(payload);
+        return recipient.push_subscriptions.map((device) => ({
+          device,
+          message,
+        }));
+      });
+      for (let i = 0; i < deliveries.length; i += 8) {
         await Promise.all(
-          recipients.slice(i, i + 8).map(async (recipient) => {
+          deliveries.slice(i, i + 8).map(async ({ device, message }) => {
             try {
-              const message = pickupMessage(
-                event,
-                shift,
-                recipient.profiles.role,
-              );
-              const status = await send(
-                recipient.subscription,
-                JSON.stringify(message),
-              );
+              const status = await send(device.subscription, message);
               if (status === 404 || status === 410) {
-                await repository.remove(recipient);
+                await repository.remove(device);
               } else if (status === 429 || status >= 500) {
                 // Preserve the subscription for the next event. No retry storm.
                 warn({ reason: 'temporary_push_failure', status });

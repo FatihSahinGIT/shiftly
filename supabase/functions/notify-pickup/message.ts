@@ -9,11 +9,18 @@ import {
 
 export interface PickupEvent {
   event_type: 'pickup.assigned';
+  event_id: string;
+  occurred_at: string;
   operation: 'INSERT' | 'UPDATE';
   date: string;
   actor_id: string;
   person: PickupPerson;
   previous_person: PickupPerson | null;
+}
+
+function isUuid(value: unknown): value is string {
+  return typeof value === 'string' &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
 }
 
 function isPerson(value: unknown): value is PickupPerson {
@@ -25,8 +32,9 @@ export function isPickupEvent(value: unknown): value is PickupEvent {
   const event = value as Partial<PickupEvent>;
   return event.event_type === 'pickup.assigned' &&
     isCalendarDate(event.date) && isPerson(event.person) &&
-    typeof event.actor_id === 'string' &&
-    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(event.actor_id) &&
+    isUuid(event.actor_id) && isUuid(event.event_id) &&
+    typeof event.occurred_at === 'string' &&
+    Number.isFinite(Date.parse(event.occurred_at)) &&
     (event.operation === 'INSERT' || event.operation === 'UPDATE') &&
     (event.previous_person === null ||
       (event.operation === 'UPDATE' && isPerson(event.previous_person)));

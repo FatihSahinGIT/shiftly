@@ -209,6 +209,9 @@ a:focus-visible {
   outline-offset: 3px;
 }
 @media (max-width: 650px) {
+  .profile {
+    gap: 0.4rem;
+  }
   .app-header {
     height: 4.2rem;
   }
@@ -239,6 +242,11 @@ a:focus-visible {
   .legend {
     gap: 0.55rem;
     font-size: 0.68rem;
+  }
+}
+@media (max-width: 360px) {
+  .brand strong {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

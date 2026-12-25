@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { NotificationSettingsComponent } from './notification-settings.component';
+import { NotificationCenterComponent } from './notification-center.component';
 import { AuthService } from '@shiftly/core-auth';
 import { CalendarStore } from '@shiftly/calendar-data-access';
 import {
@@ -51,6 +52,7 @@ interface PendingShift {
 @Component({
   selector: 'shiftly-calendar-page',
   imports: [
+    NotificationCenterComponent,
     NotificationSettingsComponent,
     AppointmentEditorComponent,
     AppointmentManagerComponent,

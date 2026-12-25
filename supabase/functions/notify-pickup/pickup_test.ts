@@ -7,12 +7,18 @@ import { generateVAPIDKeys } from 'web-push';
 import { pickupHandler } from './handler.ts';
 import { isPickupEvent, type PickupEvent, pickupMessage } from './message.ts';
 import { allowedEndpoint, webPushSender } from './push.ts';
-import type { PickupRepository, Recipient } from './repository.ts';
+import type {
+  NotificationRow,
+  PickupRepository,
+  Recipient,
+} from './repository.ts';
 
 const fatih = '00000000-0000-4000-8000-000000000002';
 const hatice = '00000000-0000-4000-8000-000000000003';
 const event: PickupEvent = {
   event_type: 'pickup.assigned',
+  event_id: '00000000-0000-4000-8000-000000000004',
+  occurred_at: '2026-12-24T11:00:00+00:00',
   date: '2026-12-24',
   operation: 'INSERT',
   actor_id: fatih,
@@ -38,6 +44,8 @@ function repository(devices: Recipient[] = []): PickupRepository {
   return {
     currentShift: () => Promise.resolve('late'),
     recipients: () => Promise.resolve(devices),
+    saveNotifications: (rows) =>
+      Promise.resolve(new Set(rows.map((row) => row.recipient_id))),
     remove: () => Promise.resolve(),
   };
 }
@@ -89,6 +97,8 @@ Deno.test('only valid explicit assignments, no normalization of impossible dates
       { ...event, person: null },
       { ...event, actor_id: undefined },
       { ...event, actor_id: null },
+      { ...event, event_id: undefined },
+      { ...event, occurred_at: 'invalid' },
       { ...event, actor_id: 'fatih' },
       { ...event, previous_person: 'hatice' },
       { ...event, operation: 'DELETE' },
@@ -151,6 +161,8 @@ Deno.test('rejects unauthenticated, stale and malformed events before any DB acc
 
 Deno.test('excludes every device of the editing account, even when assigning the other person', async () => {
   const mama = '00000000-0000-4000-8000-000000000001';
+  const offline = '00000000-0000-4000-8000-000000000005';
+  let saved: NotificationRow[] = [];
   const devices = [
     { owner: mama, id: 'mama' },
     { owner: fatih, id: 'fatih-phone' },
@@ -166,14 +178,19 @@ Deno.test('excludes every device of the editing account, even when assigning the
         if (url.pathname.endsWith('/pickup_assignments')) {
           return Promise.resolve(Response.json([{ shifts: { type: 'late' } }]));
         }
-        const filter = url.searchParams.get('user_id');
+        if (url.pathname.endsWith('/notifications')) {
+          saved = JSON.parse(String(init?.body));
+          return Promise.resolve(Response.json(saved));
+        }
+        const filter = url.searchParams.get('id');
         return Promise.resolve(Response.json(
-          devices
-            .filter(({ owner }) => filter !== 'neq.' + owner)
-            .map(({ owner, id }) => ({
+          [mama, fatih, hatice, offline].filter((id) => filter !== 'neq.' + id)
+            .map((id) => ({
               id,
-              subscription: { endpoint: id },
-              profiles: { role: owner === mama ? 'admin' : 'viewer' },
+              role: id === mama ? 'admin' : 'viewer',
+              push_subscriptions: devices.filter((d) => d.owner === id).map(
+                (d) => ({ id: d.id, subscription: { endpoint: d.id } }),
+              ),
             })),
         ));
       },
@@ -207,6 +224,26 @@ Deno.test('excludes every device of the editing account, even when assigning the
         other + '-phone',
         other + '-tablet',
       ]);
+      assert.equal(saved.length, 3);
+      assert.ok(!saved.some((row) => row.recipient_id === actor));
+      assert.ok(
+        saved.every((row) =>
+          row.event_id === event.event_id &&
+          row.created_at === event.occurred_at
+        ),
+      );
+      assert.equal(
+        saved.find((row) => row.recipient_id === mama)?.message,
+        received.get('mama'),
+      );
+      assert.equal(
+        saved.find((row) => row.recipient_id === offline)?.message,
+        received.get(other + '-phone'),
+      );
+      assert.equal(
+        saved.find((row) => row.recipient_id === offline)?.title,
+        'Abholung eingetragen 🚗',
+      );
       const name = person === 'fatih' ? 'Fatih' : 'Hatice';
       assert.equal(
         received.get('mama'),
@@ -224,12 +261,15 @@ Deno.test('delivers per device, isolates failures, removes only 404/410 and reda
   const statuses = [404, 410, 429, 503, 0, 400, 201, 202, 201];
   const devices: Recipient[] = statuses.map((_, i) => ({
     id: String(i),
-    updated_at: 'test',
-    subscription: {
-      endpoint: 'https://web.push.apple.com/private' + i,
-      keys: { auth: 'private', p256dh: 'private' },
-    },
-    profiles: { role: i === 6 ? 'admin' : 'viewer' },
+    role: i === 6 ? 'admin' : 'viewer',
+    push_subscriptions: [{
+      id: String(i),
+      updated_at: 'test',
+      subscription: {
+        endpoint: 'https://web.push.apple.com/private' + i,
+        keys: { auth: 'private', p256dh: 'private' },
+      },
+    }],
   }));
   const removed: string[] = [];
   const delivered: string[] = [];
@@ -331,10 +371,13 @@ Deno.test('PostgREST loads the current shift and role, conditional cleanup only 
           );
         }
         return Promise.resolve(Response.json([{
-          id: 'one',
-          updated_at: '2026-12-24T11:00:00+00:00',
-          subscription: { endpoint: 'https://web.push.apple.com/private' },
-          profiles: { role: 'viewer' },
+          id: hatice,
+          role: 'viewer',
+          push_subscriptions: [{
+            id: 'one',
+            updated_at: '2026-12-24T11:00:00+00:00',
+            subscription: { endpoint: 'https://web.push.apple.com/private' },
+          }],
         }]));
       },
     },
@@ -342,17 +385,43 @@ Deno.test('PostgREST loads the current shift and role, conditional cleanup only 
   const repository = pickupRepository(client);
   assert.equal(await repository.currentShift(event), 'early');
   const [recipient] = await repository.recipients(event.actor_id);
-  assert.equal(recipient.profiles.role, 'viewer');
-  await repository.remove(recipient);
+  assert.equal(recipient.role, 'viewer');
+  const [device] = recipient.push_subscriptions;
+  await repository.remove(device);
   const [assignment, devices, deletion] = calls.map((r) =>
     new URL(r.url).searchParams
   );
   assert.equal(assignment.get('date'), 'eq.2026-12-24');
   assert.equal(assignment.get('person'), 'eq.fatih');
-  assert.equal(devices.get('user_id'), 'neq.' + event.actor_id);
-  assert.ok(devices.get('select')?.includes('profiles!inner(role)'));
+  assert.equal(devices.get('id'), 'neq.' + event.actor_id);
+  assert.ok(devices.get('select')?.includes('push_subscriptions('));
   assert.equal(calls[2].method, 'DELETE');
   assert.equal(deletion.get('id'), 'eq.one');
-  assert.equal(deletion.get('updated_at'), 'eq.' + recipient.updated_at);
+  assert.equal(deletion.get('updated_at'), 'eq.' + device.updated_at);
   assert.ok(!calls.some((r) => r.url.includes('private')));
+});
+
+Deno.test('duplicate deliveries are skipped and storage errors do not prevent push', async () => {
+  const repo = repository([{
+    id: hatice,
+    role: 'viewer',
+    push_subscriptions: [{
+      id: 'one',
+      updated_at: 'test',
+      subscription: { endpoint: 'test', keys: { auth: 'x', p256dh: 'y' } },
+    }],
+  }]);
+  let sent = 0;
+  const logs: string[] = [];
+  const handler = pickupHandler(secret, repo, () => {
+    sent++;
+    return Promise.resolve(201);
+  }, (entry) => logs.push(entry.reason));
+  repo.saveNotifications = () => Promise.resolve(new Set());
+  assert.equal((await handler(request(event))).status, 204);
+  assert.equal(sent, 0);
+  repo.saveNotifications = () => Promise.reject(new Error('private data'));
+  assert.equal((await handler(request(event))).status, 204);
+  assert.equal(sent, 1);
+  assert.deepEqual(logs, ['notification_storage_failed']);
 });
