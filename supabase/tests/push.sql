@@ -156,6 +156,11 @@ update public.pickup_assignments set person = null, cat_sitting = true where dat
 insert into public.pickup_assignments(date, cat_sitting, updated_by) values ('2099-12-21',true,auth.uid());
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
 update public.pickup_assignments set person = 'fatih', updated_by = auth.uid() where date = '2099-12-21';
+-- A different last editor must not receive the driver's identity.
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000003';
+update public.pickup_assignments set cat_sitting = false, updated_by = auth.uid() where date = '2099-12-21';
+delete from public.pickup_assignments where date = '2099-12-20';
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
 delete from public.pickup_assignments where date = '2099-12-21';
 savepoint before_assignment;
 insert into public.pickup_assignments(date, person, updated_by) values ('2099-12-22','fatih',auth.uid());
@@ -177,11 +182,13 @@ declare
 begin
   select array_agg(convert_from(body,'UTF8')::jsonb order by id) into events
     from net.http_request_queue where url = 'https://push-test.supabase.co/functions/v1/notify-pickup';
-  assert cardinality(events) = 6;
+  assert cardinality(events) = 8;
+  assert events[5] @> '{"event_type":"pickup.removed","person":"hatice","date":"2099-12-20","actor_id":"00000000-0000-4000-8000-000000000003"}';
+  assert events[8] @> '{"event_type":"pickup.removed","person":"fatih","date":"2099-12-21","actor_id":"00000000-0000-4000-8000-000000000002"}';
   assert events[2] @> '{"event_type":"cat_sitting.assigned","name":"Fatih","date":"2099-12-20"}';
   assert events[4] @> '{"event_type":"cat_sitting.assigned","name":"Hatice","date":"2099-12-20"}';
-  assert events[5] @> '{"event_type":"cat_sitting.assigned","name":"Hatice","date":"2099-12-21"}';
-  events := array[events[1],events[3],events[6]];
+  assert events[6] @> '{"event_type":"cat_sitting.assigned","name":"Hatice","date":"2099-12-21"}';
+  events := array[events[1],events[3],events[7]];
   assert cardinality(events) = 3, 'wrong event count';
   assert events[1] - 'event_id' - 'occurred_at' = '{"event_type":"pickup.assigned","operation":"INSERT","date":"2099-12-20","person":"fatih","actor_id":"00000000-0000-4000-8000-000000000002","previous_person":null}'::jsonb;
   assert (events[1]->>'event_id')::uuid <> (events[2]->>'event_id')::uuid;

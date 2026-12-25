@@ -63,10 +63,10 @@ Deno.test('personalized pickup messages, day links and replacement tags', () => 
   assert.equal(admin.title, 'Deine Abholung steht fest 🚗');
   assert.equal(
     admin.body,
-    'Du wirst von Fatih vom Spätdienst am 24.12.2026 abgeholt!',
+    'Fatih holt dich am 24.12.2026 vom Spätdienst ab.',
   );
   assert.equal(viewer.title, 'Abholung eingetragen 🚗');
-  assert.equal(viewer.body, 'Fatih holt Mama am 24.12.2026 ab!');
+  assert.equal(viewer.body, 'Fatih holt Mama am 24.12.2026 vom Frühdienst ab.');
   assert.equal(admin.tag, 'pickup-2026-12-24');
   assert.equal(viewer.tag, admin.tag);
   assert.deepEqual(admin.data.onActionClick.default, {
@@ -88,7 +88,7 @@ Deno.test('personalized pickup messages, day links and replacement tags', () => 
   ) {
     assert.equal(
       pickupMessage(changed, type, 'admin').notification.body,
-      'Du wirst von Hatice vom ' + name + ' am 29.02.2028 abgeholt!',
+      'Hatice holt dich am 29.02.2028 vom ' + name + ' ab.',
     );
   }
 });
@@ -254,11 +254,11 @@ Deno.test('excludes every device of the editing account, even when assigning the
       const name = person === 'fatih' ? 'Fatih' : 'Hatice';
       assert.equal(
         received.get('mama'),
-        `Du wirst von ${name} vom Spätdienst am 24.12.2026 abgeholt!`,
+        `${name} holt dich am 24.12.2026 vom Spätdienst ab.`,
       );
       assert.equal(
         received.get(other + '-phone'),
-        `${name} holt Mama am 24.12.2026 ab!`,
+        `${name} holt Mama am 24.12.2026 vom Spätdienst ab.`,
       );
     }
   }
@@ -299,7 +299,7 @@ Deno.test('delivers per device, isolates failures, removes only 404/410 and reda
   assert.equal(result.status, 204);
   assert.deepEqual(removed, ['0', '1']);
   assert.equal(delivered.length, statuses.length);
-  assert.match(delivered[6], /^Du wirst/);
+  assert.match(delivered[6], /holt dich/);
   assert.equal(delivered[7], delivered[8]);
   assert.match(delivered[8], /holt Mama/);
   assert.equal(logs.length, 4);
@@ -372,6 +372,9 @@ Deno.test('PostgREST loads the current shift and role, conditional cleanup only 
         if (req.method === 'DELETE') {
           return Promise.resolve(new Response(null, { status: 204 }));
         }
+        if (req.url.includes('/shifts?')) {
+          return Promise.resolve(Response.json([{ type: 'night' }]));
+        }
         if (req.url.includes('pickup_assignments')) {
           return Promise.resolve(
             Response.json([{ shifts: { type: 'early' } }]),
@@ -403,6 +406,11 @@ Deno.test('PostgREST loads the current shift and role, conditional cleanup only 
   assert.equal(devices.get('id'), 'neq.' + event.actor_id);
   assert.ok(devices.get('select')?.includes('push_subscriptions('));
   assert.equal(calls[2].method, 'DELETE');
+  assert.equal(
+    await repository.currentShift({ ...event, event_type: 'pickup.removed' }),
+    'night',
+  );
+  assert.equal(new URL(calls[3].url).searchParams.get('date'), 'eq.2026-12-24');
   assert.equal(deletion.get('id'), 'eq.one');
   assert.equal(deletion.get('updated_at'), 'eq.' + device.updated_at);
   assert.ok(!calls.some((r) => r.url.includes('private')));
@@ -630,5 +638,58 @@ Deno.test('cat sitting and type changes exclude the actor and share one inbox/pu
   assert.deepEqual(delivered, messages);
   for (const type of ['night', 'invalid']) {
     assert.equal((await handler(request({ ...changed, type }))).status, 400);
+  }
+});
+
+Deno.test('pickup removal reaches Mama and other viewers once, even without an assignment row', async () => {
+  const members: Recipient[] = [fatih, hatice, calendarEvent.actor_id].map((
+    id,
+  ) => ({
+    id,
+    role: id === calendarEvent.actor_id ? 'admin' : 'viewer',
+    push_subscriptions: [{
+      id,
+      updated_at: 'test',
+      subscription: { endpoint: id, keys: { auth: 'x', p256dh: 'y' } },
+    }],
+  }));
+  const repo = repository();
+  repo.recipients = (excluded) =>
+    Promise.resolve(members.filter((m) => m.id !== excluded));
+  const inbox = new Map<string, string>();
+  repo.saveNotifications = (rows) => {
+    const inserted = new Set<string>();
+    for (const row of rows) {
+      if (inbox.has(row.recipient_id)) continue;
+      inserted.add(row.recipient_id);
+      inbox.set(row.recipient_id, row.message);
+    }
+    return Promise.resolve(inserted);
+  };
+  const pushes: string[] = [];
+  const handler = pickupHandler(secret, repo, (device, payload) => {
+    const notice = JSON.parse(payload).notification;
+    assert.equal(notice.body, inbox.get(device.endpoint));
+    assert.equal(notice.tag, 'pickup-2026-12-24');
+    pushes.push(device.endpoint);
+    return Promise.resolve(201);
+  });
+  const removal = { ...event, event_type: 'pickup.removed' };
+  assert.equal(
+    (await handler(request({ ...removal, person: null }))).status,
+    400,
+  );
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await handler(request(removal))).status, 204);
+  }
+  assert.deepEqual(pushes, [hatice, calendarEvent.actor_id]);
+  assert.deepEqual([...inbox.keys()], pushes);
+  for (const [id, body] of inbox) {
+    assert.equal(
+      body,
+      'Fatih hat die Zusage zurückgezogen, ' +
+        (id === hatice ? 'Mama' : 'dich') +
+        ' am 24.12.2026 vom Spätdienst abzuholen.',
+    );
   }
 });

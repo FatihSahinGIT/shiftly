@@ -36,6 +36,15 @@ export interface PickupRepository {
 export function pickupRepository(client: SupabaseClient): PickupRepository {
   return {
     async currentShift(event) {
+      if (event.event_type === 'pickup.removed') {
+        // The assignment may already be deleted. The shift remains on the calendar.
+        const { data, error } = await client.from('shifts').select('type').eq(
+          'date',
+          event.date,
+        ).maybeSingle<{ type: ShiftType }>();
+        if (error) throw error;
+        return data?.type ?? null;
+      }
       // Ignore delayed requests for a replaced or deleted assignment.
       const { data, error } = await client.from('pickup_assignments')
         .select('shifts!inner(type)').eq('date', event.date).eq(

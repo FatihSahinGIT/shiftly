@@ -59,13 +59,17 @@ export function changeMessage(event: ChangeEvent) {
   );
 }
 
-export interface PickupEvent extends EventMetadata {
-  event_type: 'pickup.assigned';
-  operation: 'INSERT' | 'UPDATE';
-  date: string;
-  person: PickupPerson;
-  previous_person: PickupPerson | null;
-}
+export type PickupEvent =
+  & EventMetadata
+  & { date: string; person: PickupPerson }
+  & (
+    | { event_type: 'pickup.removed' }
+    | {
+      event_type: 'pickup.assigned';
+      operation: 'INSERT' | 'UPDATE';
+      previous_person: PickupPerson | null;
+    }
+  );
 
 function isUuid(value: unknown): value is string {
   return typeof value === 'string' &&
@@ -98,9 +102,12 @@ export function isCalendarEvent(value: unknown): value is CalendarEvent {
 export function isPickupEvent(value: unknown): value is PickupEvent {
   if (!value || typeof value !== 'object') return false;
   const event = value as Partial<PickupEvent>;
+  if (
+    !isCalendarDate(event.date) || !isPerson(event.person) ||
+    !validMetadata(event)
+  ) return false;
+  if (event.event_type === 'pickup.removed') return true;
   return event.event_type === 'pickup.assigned' &&
-    isCalendarDate(event.date) && isPerson(event.person) &&
-    validMetadata(event) &&
     (event.operation === 'INSERT' || event.operation === 'UPDATE') &&
     (event.previous_person === null ||
       (event.operation === 'UPDATE' && isPerson(event.previous_person)));
@@ -138,15 +145,20 @@ export function pickupMessage(
 ) {
   const name = PICKUP_PEOPLE[event.person].name;
   const date = germanDate(event.date);
+  const target = role === 'admin' ? 'dich' : 'Mama';
+  const when = `am ${date} vom ${SHIFT_LABELS[shift]}`;
+  const removed = event.event_type === 'pickup.removed';
   return notification(
     event.event_type,
     event.date,
-    role === 'admin'
+    removed
+      ? 'Abholung zurückgezogen'
+      : role === 'admin'
       ? 'Deine Abholung steht fest 🚗'
       : 'Abholung eingetragen 🚗',
-    role === 'admin'
-      ? `Du wirst von ${name} vom ${SHIFT_LABELS[shift]} am ${date} abgeholt!`
-      : `${name} holt Mama am ${date} ab!`,
+    removed
+      ? `${name} hat die Zusage zurückgezogen, ${target} ${when} abzuholen.`
+      : `${name} holt ${target} ${when} ab.`,
     `pickup-${event.date}`,
     `/calendar?date=${event.date}`,
   );

@@ -66,13 +66,16 @@ async function messageFor(
   event: PickupEvent | CalendarEvent | ChangeEvent,
   repository: PickupRepository,
 ) {
-  if (event.event_type !== 'pickup.assigned') {
+  if (!isPickupEvent(event)) {
     const message = isChangeEvent(event)
       ? changeMessage(event)
       : calendarMessage(event);
     return () => message;
   }
-  if (event.previous_person === event.person) return null;
+  if (
+    event.event_type === 'pickup.assigned' &&
+    event.previous_person === event.person
+  ) return null;
   const shift = await repository.currentShift(event);
   return shift ? (role: UserRole) => pickupMessage(event, shift, role) : null;
 }
