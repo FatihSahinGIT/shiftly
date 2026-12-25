@@ -1,7 +1,7 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { SwPush } from '@angular/service-worker';
-import { firstValueFrom, fromEvent, timeout } from 'rxjs';
+import { firstValueFrom, from, fromEvent, timeout } from 'rxjs';
 import { NOTIFICATION_REPOSITORY } from './notification.repository';
 import { RUNTIME_CONFIG, vapidPublicKey } from './runtime-config';
 import { STORAGE } from './storage.port';
@@ -10,6 +10,7 @@ const DEVICE = 'shiftly.push.device.v1';
 interface DeviceLink {
   userId: string;
   id: string;
+  pendingRemoval?: boolean;
 }
 
 function needsHomeScreen(): boolean {
@@ -30,6 +31,7 @@ export class NotificationService {
   private readonly push = inject(SwPush, { optional: true });
   private readonly key = vapidPublicKey(inject(RUNTIME_CONFIG));
   private userId: string | null = null;
+  private syncedSubscription = '';
   private pending = Promise.resolve();
 
   readonly demo = !this.repository;
@@ -50,72 +52,79 @@ export class NotificationService {
     if (this.busy()) return 'Wird geprüft …';
     if (this.permission() === 'denied') return 'Durch Browser blockiert';
     if (this.enabled()) return 'Aktiviert';
+    const link = this.device();
+    if (this.error() && link && !link.pendingRemoval) return 'Status unbekannt';
     return this.available ? 'Deaktiviert' : 'Nicht verfügbar';
   });
 
   constructor() {
     if (!this.supported || this.demo) return;
+    const refresh = () => {
+      if (this.userId && !document.hidden && !this.busy()) {
+        void this.initialize(this.userId);
+      }
+    };
     this.push?.pushSubscriptionChanges
       .pipe(takeUntilDestroyed())
       .subscribe(() => {
-        // Read the live subscription, including rotations missed while the app was closed.
-        void this.initialize(this.userId);
+        if (this.userId && !this.busy()) void this.initialize(this.userId);
       });
     fromEvent(document, 'visibilitychange')
       .pipe(takeUntilDestroyed())
-      .subscribe(() => {
-        if (
-          !document.hidden &&
-          this.userId &&
-          !this.busy() &&
-          (this.permission() !== Notification.permission ||
-            this.enabled() !== (this.device()?.userId === this.userId))
-        ) {
-          void this.initialize(this.userId);
-        }
-      });
+      .subscribe(refresh);
+    if (navigator.serviceWorker) {
+      fromEvent(navigator.serviceWorker, 'controllerchange')
+        .pipe(takeUntilDestroyed())
+        .subscribe(refresh);
+    }
   }
 
   initialize(userId: string | null): Promise<void> {
     const repository = this.repository;
     if (!repository) return Promise.resolve();
     return this.run(async () => {
+      if (this.userId !== userId) this.enabled.set(false);
       this.userId = userId;
-      this.enabled.set(false);
       const link = this.device();
-      if (!this.supported) {
-        this.enabled.set(!!link && link.userId === userId);
-        return;
-      }
+      if (!this.supported || !userId) return;
       this.permission.set(Notification.permission);
-      if (!link && (!this.key || Notification.permission !== 'granted')) return;
-      const sub = await this.subscription();
-      if (!userId || (link && link.userId !== userId)) {
-        // A previous session may already have expired. Its RLS rows are inaccessible.
-        if (sub) await this.unsubscribe(sub);
+      if (link && link.userId !== userId) {
+        const previous = await this.subscription();
+        if (previous) await this.unsubscribe(previous);
         this.storage.remove(DEVICE);
         return;
       }
-      if (
-        !sub ||
-        Notification.permission !== 'granted' ||
-        !this.matchesKey(sub)
-      ) {
-        if (sub) await this.unsubscribe(sub);
-        if (link) await this.remove(link);
+      if (Notification.permission !== 'granted' || link?.pendingRemoval) {
+        this.enabled.set(false);
+        if (link) await this.detach();
         return;
       }
-      // Never associate an unknown browser subscription with a different account.
+
+      let sub = await this.subscription();
+      if (sub && !this.valid(sub)) {
+        this.enabled.set(false);
+        await this.unsubscribe(sub);
+        sub = null;
+      }
+      if (!sub) {
+        this.enabled.set(false);
+        // Only a previously opted-in device may renew without a user gesture.
+        if (!link || !this.key || !this.push) return;
+        sub = await this.push.requestSubscription({
+          serverPublicKey: this.key,
+        });
+      }
       if (!link) {
         const id = await repository.find(userId, sub.endpoint);
         if (!id) {
+          this.enabled.set(false);
           await this.unsubscribe(sub);
           return;
         }
         this.storage.set(DEVICE, JSON.stringify({ userId, id }));
       }
-      this.enabled.set(true);
       await this.register(userId, sub, link);
+      this.enabled.set(true);
     });
   }
 
@@ -156,9 +165,9 @@ export class NotificationService {
       }
       // A stalled worker must not leave the toggle waiting for a controller forever.
       const current = await this.subscription();
-      if (current && !this.matchesKey(current)) await this.unsubscribe(current);
+      if (current && !this.valid(current)) await this.unsubscribe(current);
       const sub =
-        current && this.matchesKey(current)
+        current && this.valid(current)
           ? current
           : await push.requestSubscription({ serverPublicKey: key });
       try {
@@ -218,6 +227,11 @@ export class NotificationService {
         await this.remove(link);
         remote = true;
       } catch {
+        if (local)
+          this.storage.set(
+            DEVICE,
+            JSON.stringify({ ...link, pendingRemoval: true }),
+          );
         this.error.set(
           'Lokal deaktiviert. Die Server-Abmeldung wird beim nächsten Start erneut versucht.',
         );
@@ -233,7 +247,16 @@ export class NotificationService {
     old: DeviceLink | null,
   ) {
     if (!this.repository) return;
-    const id = await this.repository.save(userId, sub.toJSON());
+    const subscription = sub.toJSON();
+    const snapshot = JSON.stringify(subscription);
+    if (
+      this.enabled() &&
+      old?.userId === userId &&
+      snapshot === this.syncedSubscription
+    )
+      return;
+    const id = await this.repository.save(userId, subscription);
+    this.syncedSubscription = snapshot;
     this.storage.set(DEVICE, JSON.stringify({ userId, id }));
     if (old && old.userId === userId && id !== old.id) await this.remove(old);
   }
@@ -257,7 +280,16 @@ export class NotificationService {
 
   private subscription() {
     if (!this.push) throw new Error('Push nicht verfügbar.');
-    return firstValueFrom(this.push.subscription.pipe(timeout(5000)));
+    // The active registration can be ready before it controls the current page.
+    const ready = navigator.serviceWorker?.ready;
+    const current = ready
+      ? from(
+          ready.then((registration) =>
+            registration.pushManager.getSubscription(),
+          ),
+        )
+      : this.push.subscription;
+    return firstValueFrom(current.pipe(timeout(15000)));
   }
 
   private async unsubscribe(sub: PushSubscription) {
@@ -266,11 +298,19 @@ export class NotificationService {
     }
   }
 
-  private matchesKey(sub: PushSubscription) {
+  private valid(sub: PushSubscription) {
+    if (
+      !sub.endpoint ||
+      (sub.expirationTime != null && sub.expirationTime <= Date.now())
+    )
+      return false;
     const bytes = sub.options.applicationServerKey;
     if (!bytes || !this.key) return true;
     const key = atob(this.key.replace(/-/g, '+').replace(/_/g, '/'));
-    return new Uint8Array(bytes).every((byte, i) => byte === key.charCodeAt(i));
+    return (
+      bytes.byteLength === key.length &&
+      new Uint8Array(bytes).every((byte, i) => byte === key.charCodeAt(i))
+    );
   }
 
   // Serialise rotation, recovery, toggles and logout, including a pending permission prompt.

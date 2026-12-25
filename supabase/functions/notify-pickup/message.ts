@@ -20,6 +20,45 @@ export interface CalendarEvent extends EventMetadata {
   last_date: string;
 }
 
+export type ChangeEvent =
+  & EventMetadata
+  & { date: string }
+  & (
+    | { event_type: 'cat_sitting.assigned'; name: string }
+    | { event_type: 'shift.changed'; previous_type: ShiftType; type: ShiftType }
+  );
+
+export function isChangeEvent(value: unknown): value is ChangeEvent {
+  if (!value || typeof value !== 'object') return false;
+  const event = value as Partial<ChangeEvent>;
+  if (!validMetadata(event) || !isCalendarDate(event.date)) return false;
+  if (event.event_type === 'cat_sitting.assigned') {
+    return typeof event.name === 'string' && !!event.name.trim();
+  }
+  return event.event_type === 'shift.changed' &&
+    typeof event.type === 'string' && Object.hasOwn(SHIFT_LABELS, event.type) &&
+    typeof event.previous_type === 'string' &&
+    Object.hasOwn(SHIFT_LABELS, event.previous_type) &&
+    event.type !== event.previous_type;
+}
+
+export function changeMessage(event: ChangeEvent) {
+  const date = germanDate(event.date);
+  const cat = event.event_type === 'cat_sitting.assigned';
+  return notification(
+    event.event_type,
+    event.date,
+    cat ? 'Katzensitting' : 'Dienst geändert',
+    cat
+      ? `${event.name.trim()} geht zu Azula am ${date}!`
+      : `Mama hat ${SHIFT_LABELS[event.previous_type]} mit ${
+        SHIFT_LABELS[event.type]
+      } am ${date} getauscht!`,
+    `${event.event_type}-${event.event_id}`,
+    `/calendar?date=${event.date}`,
+  );
+}
+
 export interface PickupEvent extends EventMetadata {
   event_type: 'pickup.assigned';
   operation: 'INSERT' | 'UPDATE';
@@ -114,7 +153,7 @@ export function pickupMessage(
 }
 
 function notification(
-  type: (PickupEvent | CalendarEvent)['event_type'],
+  type: (PickupEvent | CalendarEvent | ChangeEvent)['event_type'],
   date: string,
   title: string,
   body: string,

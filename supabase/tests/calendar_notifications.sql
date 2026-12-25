@@ -26,6 +26,7 @@ insert into public.shifts(date, type, created_by) values ('2099-12-24','late',au
 insert into public.shifts(date, type, created_by) values ('2099-12-24','early',auth.uid())
   on conflict(date) do nothing;
 update public.shifts set type = 'night' where date = '2099-12-01';
+update public.shifts set type = 'late' where date = '2099-12-01';
 delete from public.shifts where date = '2099-12-01';
 insert into public.shifts(date, type, created_by) values ('2100-01-03','late',auth.uid());
 
@@ -77,6 +78,10 @@ declare
 begin
   select array_agg(convert_from(body,'UTF8')::jsonb order by id) into events
     from net.http_request_queue where url = 'https://calendar-test.supabase.co/functions/v1/notify-pickup';
+  assert cardinality(events) = 6;
+  assert events[1] @> '{"event_type":"shift.changed","previous_type":"early","type":"night","date":"2099-12-01"}';
+  assert events[3] @> '{"event_type":"shift.changed","previous_type":"night","type":"late","date":"2099-12-01"}';
+  events := array[events[2],events[4],events[5],events[6]];
   assert cardinality(events) = 4, 'expected exactly four successful insert batches';
   foreach event in array events loop
     assert event->>'actor_id' = '00000000-0000-4000-8000-000000000011';

@@ -1,7 +1,10 @@
 import {
   type CalendarEvent,
   calendarMessage,
+  type ChangeEvent,
+  changeMessage,
   isCalendarEvent,
+  isChangeEvent,
   isPickupEvent,
   type PickupEvent,
   pickupMessage,
@@ -60,11 +63,13 @@ async function authenticate(
 }
 
 async function messageFor(
-  event: PickupEvent | CalendarEvent,
+  event: PickupEvent | CalendarEvent | ChangeEvent,
   repository: PickupRepository,
 ) {
   if (event.event_type !== 'pickup.assigned') {
-    const message = calendarMessage(event);
+    const message = isChangeEvent(event)
+      ? changeMessage(event)
+      : calendarMessage(event);
     return () => message;
   }
   if (event.previous_person === event.person) return null;
@@ -89,7 +94,10 @@ export function pickupHandler(
       } catch {
         return new Response(null, { status: 400 });
       }
-      if (!isPickupEvent(event) && !isCalendarEvent(event)) {
+      if (
+        !isPickupEvent(event) && !isCalendarEvent(event) &&
+        !isChangeEvent(event)
+      ) {
         return new Response(null, { status: 400 });
       }
       const makeMessage = await messageFor(event, repository);

@@ -577,3 +577,58 @@ Deno.test('calendar saves exclude Mama and deduplicate per profile before push f
   assert.equal((await failed(request(calendarEvent))).status, 500);
   assert.equal(devices.length, 4);
 });
+
+Deno.test('cat sitting and type changes exclude the actor and share one inbox/push text on replay', async () => {
+  const repo = repository();
+  const messages: string[] = [];
+  const delivered: string[] = [];
+  const seen = new Set<string>();
+  repo.recipients = (excluded) => {
+    assert.equal(excluded, fatih);
+    return Promise.resolve([{
+      id: hatice,
+      role: 'viewer',
+      push_subscriptions: [{
+        id: 'phone',
+        updated_at: 'test',
+        subscription: { endpoint: 'phone', keys: { auth: 'x', p256dh: 'y' } },
+      }],
+    }]);
+  };
+  repo.saveNotifications = ([row]) => {
+    if (seen.has(row.event_id)) return Promise.resolve(new Set<string>());
+    seen.add(row.event_id);
+    messages.push(row.message);
+    return Promise.resolve(new Set([row.recipient_id]));
+  };
+  const handler = pickupHandler(secret, repo, (_, payload) => {
+    delivered.push(JSON.parse(payload).notification.body);
+    return Promise.resolve(201);
+  });
+  const changed = {
+    ...event,
+    event_type: 'shift.changed',
+    previous_type: 'night',
+    type: 'early',
+  };
+  for (
+    const entry of [changed, {
+      ...event,
+      event_id: crypto.randomUUID(),
+      event_type: 'cat_sitting.assigned',
+      name: 'Fatih',
+    }]
+  ) {
+    for (let i = 0; i < 2; i++) {
+      assert.equal((await handler(request(entry))).status, 204);
+    }
+  }
+  assert.deepEqual(messages, [
+    'Mama hat Nachtdienst mit Frühdienst am 24.12.2026 getauscht!',
+    'Fatih geht zu Azula am 24.12.2026!',
+  ]);
+  assert.deepEqual(delivered, messages);
+  for (const type of ['night', 'invalid']) {
+    assert.equal((await handler(request({ ...changed, type }))).status, 400);
+  }
+});

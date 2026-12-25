@@ -230,3 +230,67 @@ describe('NotificationService', () => {
     expect(service.status()).toBe('Durch Browser blockiert');
   });
 });
+
+describe('Push beim Wiederöffnen', () => {
+  it('behält eine gültige Bindung über eine fehlende Sitzung hinweg', async () => {
+    const { service, first, push } = setup();
+    await service.initialize('family');
+    await service.enableNotifications();
+    await service.initialize(null);
+    await service.initialize('family');
+    expect(first.unsubscribe).not.toHaveBeenCalled();
+    expect(push.requestSubscription).toHaveBeenCalledOnce();
+    expect(service.enabled()).toBe(true);
+  });
+
+  it('verwendet die aktive Registrierung vor Übernahme der Seite und übersteht Lesefehler', async () => {
+    const { service, first, push, repository } = setup();
+    const getSubscription = vi.fn().mockResolvedValue(first);
+    const original = Object.getOwnPropertyDescriptor(
+      navigator,
+      'serviceWorker',
+    );
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { ready: Promise.resolve({ pushManager: { getSubscription } }) },
+    });
+    try {
+      repository.find.mockResolvedValue('one');
+      await service.initialize('family');
+      expect(service.enabled()).toBe(true);
+      await service.initialize('family');
+      expect(getSubscription).toHaveBeenCalledTimes(2);
+      expect(repository.save).toHaveBeenCalledOnce();
+      getSubscription.mockRejectedValueOnce(new Error());
+      await service.initialize('family');
+      expect(service.enabled()).toBe(true);
+      expect(push.requestSubscription).not.toHaveBeenCalled();
+      expect(first.unsubscribe).not.toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(navigator, 'serviceWorker', original);
+      else Reflect.deleteProperty(navigator, 'serviceWorker');
+    }
+  });
+
+  it('erneuert bei Rückkehr nur zuvor aktivierte Geräte und respektiert Abmeldungen', async () => {
+    const { service, push, second, browser } = setup();
+    await service.initialize('family');
+    await service.enableNotifications();
+    push.subscription.next(null);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() =>
+      expect(push.requestSubscription).toHaveBeenCalledTimes(2),
+    );
+    await vi.waitFor(() => expect(service.busy()).toBe(false));
+    Object.defineProperty(second, 'expirationTime', { value: Date.now() - 1 });
+    push.subscription.next(second);
+    await service.initialize('family');
+    expect(second.unsubscribe).toHaveBeenCalledOnce();
+    expect(service.enabled()).toBe(true);
+    await service.disableNotifications();
+    await service.initialize('family');
+    expect(push.requestSubscription).toHaveBeenCalledTimes(3);
+    expect(browser.requestPermission).not.toHaveBeenCalled();
+    expect(service.enabled()).toBe(false);
+  });
+});

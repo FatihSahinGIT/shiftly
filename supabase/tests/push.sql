@@ -177,6 +177,11 @@ declare
 begin
   select array_agg(convert_from(body,'UTF8')::jsonb order by id) into events
     from net.http_request_queue where url = 'https://push-test.supabase.co/functions/v1/notify-pickup';
+  assert cardinality(events) = 6;
+  assert events[2] @> '{"event_type":"cat_sitting.assigned","name":"Fatih","date":"2099-12-20"}';
+  assert events[4] @> '{"event_type":"cat_sitting.assigned","name":"Hatice","date":"2099-12-20"}';
+  assert events[5] @> '{"event_type":"cat_sitting.assigned","name":"Hatice","date":"2099-12-21"}';
+  events := array[events[1],events[3],events[6]];
   assert cardinality(events) = 3, 'wrong event count';
   assert events[1] - 'event_id' - 'occurred_at' = '{"event_type":"pickup.assigned","operation":"INSERT","date":"2099-12-20","person":"fatih","actor_id":"00000000-0000-4000-8000-000000000002","previous_person":null}'::jsonb;
   assert (events[1]->>'event_id')::uuid <> (events[2]->>'event_id')::uuid;
